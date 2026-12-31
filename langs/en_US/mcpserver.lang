@@ -8,3 +8,5 @@ McpServerApiKeyHint=Each user must generate an API key (DOLAPIKEY) in their user
 Permission500101=Access the MCP server (use the MCP API)
 McpServerReadOnly=Read only (block all MCP writes)
 McpServerAllowEmail=Allow confirmed proposal reminders by email
+McpServerAllowDownload=Allow MCP clients to download sales documents (PDF and images)
+McpServerAllowUpload=Allow MCP clients to attach PDFs to validated sales documents

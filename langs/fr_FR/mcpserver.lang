@@ -8,3 +8,5 @@ McpServerApiKeyHint=Chaque utilisateur doit generer une cle API (DOLAPIKEY) dans
 Permission500101=Acceder au serveur MCP (utiliser l'API MCP)
 McpServerReadOnly=Lecture seule (bloquer toutes les écritures MCP)
 McpServerAllowEmail=Autoriser les relances de devis par e-mail après confirmation
+McpServerAllowDownload=Autoriser les clients MCP à télécharger les fichiers de vente (PDF et images)
+McpServerAllowUpload=Autoriser les clients MCP à joindre des PDF aux pièces de vente validées

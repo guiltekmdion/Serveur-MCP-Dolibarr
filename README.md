@@ -1,8 +1,8 @@
-# Serveur MCP pour Dolibarr · 1.2.0
+# Serveur MCP pour Dolibarr · 1.3.0
 
 Module PHP natif pour interroger et piloter Dolibarr depuis un client [MCP](https://modelcontextprotocol.io/). Le serveur utilise les classes métier de l’ERP et le [SDK PHP officiel](https://github.com/modelcontextprotocol/php-sdk). Il n’embarque ni agent autonome ni service Node.
 
-**[Audit et couverture des 50 cas](docs/AUDIT-MCP.md)** · **[Catalogue des 85 outils](docs/CATALOGUE.md)** · **[Démo et tests](demo/README.md)**
+**[Opérations avancées et limites de l’API](docs/API-24.md)** · **[Catalogue des 96 outils](docs/CATALOGUE.md)** · **[Audit des 50 cas](docs/AUDIT-MCP.md)** · **[Démo et tests](demo/README.md)**
 
 ## Installation et mise à jour
 
@@ -24,17 +24,18 @@ Pour une mise à jour, remplacer les fichiers du module puis exécuter les deux 
 4. Connecter un client compatible Streamable HTTP à `https://<hôte>/custom/mcpserver/mcp/server.php`. Ajouter le préfixe de l’installation avant `/custom` si nécessaire. Définir l’en-tête secret `DOLAPIKEY` et, pour une entité précise, `DOLAPIENTITY` avec son identifiant positif.
 5. Contrôler `server_info` puis `thirdparty_list` avec `{"limit": 5}`. Vérifier les droits avec un compte restreint avant d’ouvrir les écritures.
 
-**Changement pour la version 1.2** — La lecture seule est activée par défaut, y compris si le réglage est absent après une mise à jour. Pour retrouver les écritures de la 1.1, désactiver **Lecture seule** dans les réglages de l’entité. Cette action ouvre aussi les nouvelles écritures autorisées par les droits natifs. Les relances par e-mail ont un interrupteur séparé, désactivé par défaut.
+**Mise à jour vers la 1.3** — Les noms de la 1.2 restent disponibles. Les arguments inconnus sont refusés. Un serveur déjà ouvert en écriture peut autoriser de nouvelles opérations, dont l’approbation fournisseur et l’enregistrement de règlements partiels. Vérifier les droits du compte et les confirmations du client. Sans réglage, le module démarre en lecture seule. La relance, le téléchargement et le dépôt de PDF sont désactivés séparément par défaut.
 
 ## Capacités et autorisations
 
-| Configuration | Catalogue pour un utilisateur interne |
-|---|---|
-| Lecture seule | 46 outils |
-| Écritures ouvertes | 84 outils |
-| Écritures et relances autorisées, courrier Dolibarr actif | 85 outils |
+Le serveur filtre les domaines selon les modules actifs et les droits de base. Le nombre d’outils visibles peut donc être inférieur aux plafonds ci-dessous. Le contrôle final s’effectue pour chaque appel, sur la pièce et le périmètre commercial. Un utilisateur externe autorisé voit au plus `server_info`, `thirdparty_list` et `thirdparty_get` sur son propre tiers.
 
-Le catalogue annonce les opérations possibles. Chaque appel vérifie ensuite les droits applicables et le périmètre des données. Les droits natifs restent nécessaires même quand une opération est visible. Un utilisateur externe autorisé ne dispose que de `server_info`, `thirdparty_list` et `thirdparty_get` sur son propre tiers.
+| Configuration interne avec tous les domaines actifs et les droits requis | Outils maximum |
+|---|---|
+| Lecture seule, sans téléchargement | 49 |
+| Lecture seule avec téléchargement | 50 |
+| Écritures ouvertes, sans transfert de fichiers ni e-mail | 93 |
+| Écritures, dépôt et téléchargement de fichiers, relances et courrier autorisés | 96 |
 
 - La ressource `dolibarr://server/info` décrit le contexte de connexion. Les modèles `customer_brief` et `payment_calendar` préparent une analyse en lecture seule.
 - Les listes utilisent généralement `limit` (1 à 100, 25 par défaut) et `offset` (à partir de 0). Les dates utilisent le format AAAA-MM-JJ. Certains nombres issus de la base sont des chaînes décimales.
@@ -44,7 +45,11 @@ Le catalogue annonce les opérations possibles. Chaque appel vérifie ensuite le
 
 ## Exemple de parcours
 
-Pour préparer un devis, chercher le tiers avec `thirdparty_list`, appeler `proposal_create` avec `thirdparty_id`, puis `proposal_add_line` avec `id`, `description`, `quantity`, `unit_price_ht` et `vat_rate`. Relire `proposal_get` et présenter les totaux. Après accord, `sales_validate` vérifie la référence et le montant TTC. Une fois la signature enregistrée dans Dolibarr, `order_from_proposal` prépare la commande. Après validation de celle-ci, `invoice_from_order` prépare la facture.
+Pour un article du catalogue, rechercher le client avec `thirdparty_list` et l’article avec `product_list`. Vérifier le prix du client avec `product_sell_price`. Créer le brouillon avec `proposal_create` et ajouter la ligne avec `proposal_add_line`. Le serveur sait calculer le tarif HT simple et la TVA si on fournit `product_id`. Relire `proposal_get` avant de confirmer la référence et le montant à `sales_validate`.
+
+Après réception de la décision du client, `proposal_close` permet de la classer. Une décision favorable permet ensuite de préparer une commande avec `order_from_proposal`. Une fois la commande validée, `shipment_create` prépare un envoi complet ou partiel. Attention, `invoice_from_order` facture la commande entière, même si seule une partie a été expédiée.
+
+Les [exemples d’opérations avancées](docs/API-24.md) détaillent le calcul des prix et des reliquats, les approbations, les paiements et les documents.
 
 ## Désactivation
 

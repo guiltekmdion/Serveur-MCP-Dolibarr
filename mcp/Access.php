@@ -7,18 +7,23 @@ use Mcp\Server\Exception\ToolCallException;
 /** Garde commune. Les noms de colonnes et requêtes viennent exclusivement du module. */
 final class Access
 {
-    public const VERSION = "1.2.0";
+    public const VERSION = "1.3.0";
 
-    public static function check(string $module, string $right, ?string $subright = null): void
+    public static function can(string $module, string $right, ?string $subright = null): bool
     {
         global $user;
         $enabled = match ($module) {
             'produit' => isModEnabled('product'),
             'user' => true, // module système
-            'fournisseur' => isModEnabled($right === 'commande' ? 'supplier_order' : 'supplier_invoice'),
+            'fournisseur' => isModEnabled(in_array($right, ['commande', 'supplier_order_advance'], true) ? 'supplier_order' : 'supplier_invoice'),
             default => isModEnabled($module),
         };
-        if (!$enabled || !empty($user->socid) || !$user->hasRight($module, $right, $subright ?? '')) {
+        return $enabled && empty($user->socid) && $user->hasRight($module, $right, $subright ?? '');
+    }
+
+    public static function check(string $module, string $right, ?string $subright = null): void
+    {
+        if (!self::can($module, $right, $subright)) {
             throw new ToolCallException('Module indisponible ou permission refusée.');
         }
         if (!in_array($subright ?? $right, ['lire', 'read', 'readall', 'voir', 'show'], true)) {

@@ -60,12 +60,18 @@ def smoke():
         else:
             raise AssertionError("Authentification non vérifiée")
     info = call("server_info")
-    tools = rpc("tools/list")["tools"]
+    page = rpc("tools/list")
+    tools = page["tools"]
     names = {t["name"] for t in tools}
-    assert len(names) == len(tools)
+    assert len(names) == len(tools) and not page.get("nextCursor")
+    assert ("document_download" in names) == info["download_enabled"]
+    assert ("document_attach" in names) == info["upload_enabled"]
     assert "proposal_reminder_send" not in names
-    assert sum(t["annotations"]["readOnlyHint"] for t in tools) == 46
-    assert len(names) == (46 if info["read_only"] else 84)
+    reads = {t["name"] for t in tools if t["annotations"]["readOnlyHint"]}
+    assert {"server_info", "thirdparty_list", "supplier_get", "product_sell_price"} <= reads
+    assert (names == reads) == info["read_only"]
+    if not info["read_only"]:
+        assert {"supplier_validate", "invoice_record_transfer", "shipment_create"} <= names - reads
     uri = rpc("resources/list")["resources"][0]["uri"]
     context = json.loads(rpc("resources/read", uri=uri)["contents"][0]["text"])
     assert context == info
@@ -74,6 +80,7 @@ def smoke():
     for name, values in [("customer_brief", {"thirdparty_id": "1"}),
                          ("payment_calendar", {"from": today, "to": today})]:
         assert rpc("prompts/get", name=name, arguments=values)["messages"]
+    call("thirdparty_list", limitt=5, reject=True)
     call("thirdparty_list", limit=0, reject=True)
     call("thirdparty_list", offset=-1, reject=True)
     call("thirdparty_list", limit=101, reject=True)

@@ -5,6 +5,7 @@ namespace Dolibarr\McpServer\Tools;
 use Mcp\Server\Exception\ToolCallException;
 use Dolibarr\McpServer\Access;
 use Mcp\Server\Capability\Attribute\McpTool;
+use Mcp\Server\Capability\Attribute\Schema;
 
 final class FulfillmentTools
 {
@@ -108,35 +109,180 @@ final class FulfillmentTools
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'shipment_get', description: 'Consulter une expédition et ses lignes avec quantités et entrepôts. Pagination appliquée aux lignes.')]
-    public function shipment(int $id, int $limit = 25, int $offset = 0): array
+    #[McpTool(name: 'shipment_get', description: 'Consulter une expédition et ses lignes. Avec with_batches, inclure les lots de l’expédition, paginés séparément avec batch_offset.')]
+    public function shipment(int $id, int $limit = 25, int $offset = 0, bool $with_batches = false, int $batch_offset = 0): array
     {
         $sql = $this->query('expedition', 'd.fk_statut AS status, d.date_expedition, d.date_delivery, d.tracking_number');
         $data = Access::one($sql.' AND d.rowid = '.Access::id($id));
         $data['lines'] = Access::rows('SELECT rowid AS id, fk_product AS product_id, fk_entrepot AS warehouse_id,'
             .' element_type, fk_elementdet AS source_line_id, qty, description FROM '.MAIN_DB_PREFIX
             .'expeditiondet WHERE fk_expedition = '.$id.' ORDER BY rang, rowid', $limit, $offset);
+        if ($with_batches) {
+            Access::check('stock', 'lire');
+            Access::check('product', 'lire');
+            $data['batches'] = Access::rows('SELECT b.fk_expeditiondet AS shipment_line_id, b.fk_origin_stock AS batch_id,'
+                .' b.batch, b.qty, b.eatby, b.sellby FROM '.MAIN_DB_PREFIX.'expeditiondet_batch b'
+                .' JOIN '.MAIN_DB_PREFIX.'expeditiondet l ON l.rowid = b.fk_expeditiondet'
+                .' JOIN '.MAIN_DB_PREFIX.'entrepot w ON w.rowid = l.fk_entrepot'
+                .' JOIN '.MAIN_DB_PREFIX.'product p ON p.rowid = l.fk_product'
+                .' WHERE l.fk_expedition = '.$id.' AND w.entity IN ('.getEntity('stock').')'
+                .' AND p.entity IN ('.getEntity('product').') ORDER BY b.rowid', $limit, $batch_offset);
+        }
         return $data;
     }
 
-    /** @return array<string,int> */
-    #[McpTool(name: 'shipment_create', description: 'Préparer un brouillon pour tous les produits physiques d’une commande validée sans expédition. Un entrepôt ouvert, hors lots, livraison facultative AAAA-MM-JJ.')]
-    public function createShipment(int $order_id, int $warehouse_id, ?string $delivery_date = null): array
+    /**
+     * Une ligne d'un kit ne doit être comptée qu'une fois. Le reliquat exclut
+     * aussi les brouillons, mais une expédition annulée libère ses quantités.
+     * @return array<int,float>
+     */
+    public static function remaining(\Commande $order, bool $lock = false): array
     {
+        global $db;
+        Access::check('expedition', 'lire');
+        $remaining = [];
+        foreach ($order->lines as $item) {
+            if ((int) $item->product_type === 0 && $item->qty > 0) {
+                $remaining[(int) $item->id] = (float) $item->qty;
+            }
+        }
+        // Lecture verrouillante en écriture pour relire le solde après une
+        // création concurrente, y compris en isolation REPEATABLE READ.
+        $sql = 'SELECT l.fk_elementdet AS line_id, l.qty FROM '.MAIN_DB_PREFIX.'expeditiondet l'
+            .' JOIN '.MAIN_DB_PREFIX.'expedition e ON e.rowid = l.fk_expedition'
+            .' JOIN '.MAIN_DB_PREFIX.'commandedet cd ON cd.rowid = l.fk_elementdet'
+            .' WHERE cd.fk_commande = '.Access::id((int) $order->id)
+            ." AND l.element_type IN ('commande','order') AND COALESCE(l.fk_parent,0) = 0"
+            .' AND e.fk_statut >= 0 AND e.entity = '.((int) $order->entity)
+            .($lock ? ' FOR UPDATE' : '');
+        $res = $db->query($sql);
+        if (!$res || $res === true) {
+            throw new ToolCallException('Vérification des quantités expédiées impossible.');
+        }
+        while ($row = $db->fetch_object($res)) {
+            if (isset($row->line_id, $row->qty, $remaining[$row->line_id])) {
+                $remaining[$row->line_id] = max(0.0, round($remaining[$row->line_id] - max(0.0, (float) $row->qty), 8));
+            }
+        }
+        $db->free($res);
+        return $remaining;
+    }
+
+    /**
+     * @param array<mixed> $lines
+     * @return array<int,array<int,float>>
+     */
+    private function selection(array $lines): array
+    {
+        if (!array_is_list($lines) || !$lines || count($lines) > 100) {
+            throw new ToolCallException('Sélection attendue de 1 à 100 lignes.');
+        }
+        $selected = [];
+        foreach ($lines as $line) {
+            if (!is_array($line) || array_diff_key($line, array_flip(['line_id', 'quantity', 'batch_id']))
+                || !is_int($line['line_id'] ?? null) || (array_key_exists('batch_id', $line) && !is_int($line['batch_id']))) {
+                throw new ToolCallException('Renseigner line_id, quantity et éventuellement batch_id.');
+            }
+            $id = Access::id($line['line_id']);
+            $batch = isset($line['batch_id']) ? Access::id($line['batch_id']) : 0;
+            $qty = $line['quantity'] ?? null;
+            if ((!is_int($qty) && !is_float($qty)) || !is_finite($qty) || $qty <= 0 || round($qty, 8) !== (float) $qty
+                || isset($selected[$id][$batch])) {
+                throw new ToolCallException('Quantité invalide ou doublon pour cette ligne et ce lot.');
+            }
+            $selected[$id][$batch] = (float) $qty;
+        }
+        return $selected;
+    }
+
+    /**
+     * @param array<int,float> $picks
+     * @param array<int,float> $used Quantités de ce même envoi, non encore enregistrées.
+     */
+    private function addBatches(\Expedition $shipment, \OrderLine $line, int $warehouseId, array $picks, int $mode, array &$used): void
+    {
+        global $db, $conf;
+        if (!isModEnabled('productbatch') || isset($picks[0]) || !in_array($mode, [1, 2], true)) {
+            throw new ToolCallException('Sélectionner un lot ou un numéro de série par batch_id via stock_list.');
+        }
+        $detail = [];
+        foreach ($picks as $batchId => $qty) {
+            if ($mode === 2 && ($qty !== 1.0 || isset($used[$batchId]))) {
+                throw new ToolCallException('Un numéro de série correspond à exactement une unité.');
+            }
+            $today = dol_print_date(dol_now(), '%Y-%m-%d');
+            $sql = 'SELECT b.qty FROM '.MAIN_DB_PREFIX.'product_batch b'
+                .' JOIN '.MAIN_DB_PREFIX.'product_stock s ON s.rowid = b.fk_product_stock'
+                .' JOIN '.MAIN_DB_PREFIX.'product_lot p ON p.fk_product = s.fk_product AND p.batch = b.batch'
+                .' WHERE b.rowid = '.$batchId.' AND s.fk_entrepot = '.$warehouseId.' AND s.fk_product = '.((int) $line->fk_product)
+                .' AND p.entity = '.((int) $conf->entity).' AND p.scrapping_date IS NULL'
+                ." AND (p.sellby IS NULL OR p.sellby >= '$today') AND (p.eatby IS NULL OR p.eatby >= '$today')"
+                ." AND (p.eol_date IS NULL OR p.eol_date >= '".$db->idate(dol_now())."') FOR UPDATE";
+            $res = $db->query($sql);
+            if (!$res || $res === true || $db->num_rows($res) !== 1 || !($row = $db->fetch_object($res)) || !isset($row->qty)) {
+                throw new ToolCallException('Lot absent, expiré ou incompatible avec ce produit et cet entrepôt.');
+            }
+            $available = (float) $row->qty;
+            $db->free($res);
+            // Les autres brouillons ne sont pas encore déduits du stock physique.
+            $sql = 'SELECT b.qty FROM '.MAIN_DB_PREFIX.'expeditiondet_batch b'
+                .' JOIN '.MAIN_DB_PREFIX.'expeditiondet l ON l.rowid = b.fk_expeditiondet'
+                .' JOIN '.MAIN_DB_PREFIX.'expedition e ON e.rowid = l.fk_expedition'
+                .' WHERE b.fk_origin_stock = '.$batchId.' AND e.fk_statut = 0 FOR UPDATE';
+            $res = $db->query($sql);
+            if (!$res || $res === true) {
+                throw new ToolCallException('Vérification des lots impossible.');
+            }
+            while ($row = $db->fetch_object($res)) {
+                $available -= max(0.0, (float) ($row->qty ?? 0));
+            }
+            $db->free($res);
+            $used[$batchId] = ($used[$batchId] ?? 0.0) + $qty;
+            if (round($used[$batchId], 8) > round($available, 8)) {
+                throw new ToolCallException('Stock du lot insuffisant après prise en compte des brouillons.');
+            }
+            $detail[] = ['q' => $qty, 'id_batch' => $batchId];
+        }
+        $batch = ['qty' => array_sum($picks), 'ix_l' => (int) $line->id, 'detail' => $detail];
+        if ($shipment->addline_batch($batch, [], $line) <= 0) {
+            throw new ToolCallException('Préparation des lots refusée.');
+        }
+    }
+
+    /**
+     * @param array<mixed>|null $lines Lignes de commande et quantités, une entrée par lot.
+     * @return array<string,int>
+     */
+    #[McpTool(name: 'shipment_create', description: 'Créer un brouillon d’expédition sur un entrepôt. Sans lines, prendre tout le reliquat hors services. Pour une sélection partielle, utiliser les line_id de order_get et les batch_id de stock_list (by_batch) pour les produits suivis.')]
+    public function createShipment(
+        int $order_id,
+        int $warehouse_id,
+        ?string $delivery_date = null,
+        #[Schema(type: 'array', minItems: 1, maxItems: 100, items: [
+            'type' => 'object', 'additionalProperties' => false, 'required' => ['line_id', 'quantity'],
+            'properties' => [
+                'line_id' => ['type' => 'integer', 'minimum' => 1],
+                'quantity' => ['type' => 'number', 'exclusiveMinimum' => 0],
+                'batch_id' => ['type' => 'integer', 'minimum' => 1],
+            ],
+        ])]
+        ?array $lines = null
+    ): array {
         Access::check('expedition', 'creer');
         Access::check('commande', 'lire');
         Access::check('stock', 'lire');
-        Access::check('produit', 'lire');
+        Access::check('product', 'lire');
+        $selected = $lines === null ? null : $this->selection($lines);
         require_once DOL_DOCUMENT_ROOT.'/commande/class/commande.class.php';
         require_once DOL_DOCUMENT_ROOT.'/expedition/class/expedition.class.php';
         require_once DOL_DOCUMENT_ROOT.'/product/class/product.class.php';
-        $id = Access::transaction(function () use ($order_id, $warehouse_id, $delivery_date): int {
+        $id = Access::transaction(function () use ($order_id, $warehouse_id, $delivery_date, $selected): int {
             global $db, $user, $conf;
             $sql = 'SELECT c.rowid FROM '.MAIN_DB_PREFIX.'commande c WHERE c.rowid = '.Access::id($order_id)
-                .' AND c.entity = '.((int) $conf->entity).' AND c.fk_statut = 1'.Access::scope('c.fk_soc').' FOR UPDATE';
+                .' AND c.entity = '.((int) $conf->entity).' AND c.fk_statut IN (1,2)'.Access::scope('c.fk_soc').' FOR UPDATE';
             $res = $db->query($sql);
             if (!$res || $res === true || !$db->fetch_object($res)) {
-                throw new ToolCallException('Commande validée de l’entité courante requise.');
+                throw new ToolCallException('Commande validée ou en cours de livraison requise.');
             }
             $db->free($res);
             $order = new \Commande($db);
@@ -146,10 +292,9 @@ final class FulfillmentTools
             Access::party((int) $order->socid);
             Access::one('SELECT rowid FROM '.MAIN_DB_PREFIX.'entrepot WHERE statut = 1 AND rowid = '
                 .Access::id($warehouse_id).' AND entity IN ('.getEntity('stock').')');
-            $linked = Access::rows('SELECT rowid FROM '.MAIN_DB_PREFIX."element_element WHERE sourcetype = 'commande'"
-                ." AND targettype IN ('shipping','expedition') AND fk_source = ".$order_id, 1);
-            if ($linked['count']) {
-                throw new ToolCallException('Cette commande a déjà une expédition.');
+            $remaining = self::remaining($order, true);
+            if ($selected !== null && array_diff_key($selected, $remaining)) {
+                throw new ToolCallException('Sélectionner uniquement des lignes physiques de cette commande.');
             }
             $shipment = new \Expedition($db);
             $shipment->socid = $order->socid;
@@ -158,20 +303,35 @@ final class FulfillmentTools
             if ($delivery_date !== null) {
                 $shipment->date_delivery = Access::date($delivery_date);
             }
+            $usedBatches = [];
             foreach ($order->lines as $line) {
-                if ((int) $line->product_type !== 0 || (float) $line->qty <= 0) {
+                $lineId = (int) $line->id;
+                $left = $remaining[$lineId] ?? 0.0;
+                if ($selected === null ? $left <= 0 : !isset($selected[$lineId])) {
                     continue;
                 }
-                if (!empty($line->fk_product)) {
-                    Access::one('SELECT rowid FROM '.MAIN_DB_PREFIX.'product WHERE rowid = '.Access::id((int) $line->fk_product)
-                        .' AND entity IN ('.getEntity('product').') AND tobatch = 0');
+                $picks = $selected[$lineId] ?? [0 => $left];
+                $quantity = round(array_sum($picks), 8);
+                if ($quantity > $left) {
+                    throw new ToolCallException('Quantité supérieure au reliquat, brouillons inclus.');
                 }
-                if ($shipment->addline($warehouse_id, (int) $line->id, (float) $line->qty) <= 0) {
-                    throw new ToolCallException('Ligne non expédiable depuis cet entrepôt.');
+                $batchMode = 0;
+                if (!empty($line->fk_product)) {
+                    $product = Access::one('SELECT tobatch FROM '.MAIN_DB_PREFIX.'product WHERE rowid = '.Access::id((int) $line->fk_product)
+                        .' AND entity IN ('.getEntity('product').')');
+                    if (!is_numeric($product['tobatch'])) {
+                        throw new ToolCallException('Mode de suivi inconnu.');
+                    }
+                    $batchMode = (int) $product['tobatch'];
+                }
+                if ($batchMode) {
+                    $this->addBatches($shipment, $line, $warehouse_id, $picks, $batchMode, $usedBatches);
+                } elseif (!isset($picks[0]) || count($picks) !== 1 || $shipment->addline($warehouse_id, $lineId, $quantity) <= 0) {
+                    throw new ToolCallException('Ligne hors lot ou non expédiable depuis cet entrepôt.');
                 }
             }
             if (!$shipment->lines || $shipment->create($user) <= 0) {
-                throw new ToolCallException('Aucune ligne expédiable ou création impossible.');
+                throw new ToolCallException('Aucune quantité restante ou création impossible.');
             }
             return (int) $shipment->id;
         });
