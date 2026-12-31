@@ -20,6 +20,11 @@ require_once DOL_DOCUMENT_ROOT.'/core/lib/admin.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/user/class/user.class.php';
 
 // 1. Activer le module (lance init() : droits + constantes)
+activateModule('modSubtotals');
+foreach (['PROPAL', 'COMMANDE', 'FACTURE'] as $element) {
+    dolibarr_set_const($db, 'SUBTOTAL_TITLE_'.$element, '1', 'chaine', 0, '', 1);
+    dolibarr_set_const($db, 'SUBTOTAL_'.$element, '1', 'chaine', 0, '', 1);
+}
 $result = activateModule('modMcpServer');
 echo "activateModule => ".json_encode($result)."\n";
 

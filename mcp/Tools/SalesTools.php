@@ -4,6 +4,7 @@ namespace Dolibarr\McpServer\Tools;
 
 use Mcp\Server\Exception\ToolCallException;
 use Dolibarr\McpServer\Access;
+use Dolibarr\McpServer\Subtotals;
 use Mcp\Server\Capability\Attribute\McpTool;
 
 /**
@@ -59,6 +60,7 @@ final class SalesTools
         [, $date] = $this->type($kind);
         $sql = "SELECT d.rowid AS id, d.ref, d.fk_soc AS thirdparty_id, s.nom AS customer, d.$date AS document_date,"
             .' d.fk_statut AS status, d.total_ht, d.total_tva, d.total_ttc'
+            .($kind === 'proposal' ? ', CAST(d.fin_validite AS DATE) AS valid_until, CAST(d.date_valid AS DATE) AS validated_on' : '')
             .($kind === 'invoice' ? ', d.type, d.date_lim_reglement AS due_date' : '')
             .$this->visibility($kind);
         if ($thirdparty_id !== null) {
@@ -68,11 +70,19 @@ final class SalesTools
             $sql .= ' AND d.fk_statut = '.$status;
         }
         $sql .= $this->period('d.'.$date, $from, $to)." ORDER BY d.$date DESC, d.rowid DESC";
-        return Access::rows($sql, $limit, $offset);
+        $page = Access::rows($sql, $limit, $offset);
+        if ($kind === 'proposal') {
+            foreach ($page['rows'] as $i => $row) {
+                if (is_numeric($row['status'])) {
+                    $page['rows'][$i] += $this->proposalState((int) $row['status'], is_string($row['valid_until']) ? $row['valid_until'] : null);
+                }
+            }
+        }
+        return $page;
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'proposal_list', description: 'Lister les devis par tiers, dates incluses AAAA-MM-JJ et statut (0 brouillon, 1 validé, 2 signé, 3 refusé, 4 facturé).')]
+    #[McpTool(name: 'proposal_list', description: 'Lister les devis et leurs fins de validité par tiers, dates de devis incluses AAAA-MM-JJ et statut (-1 annulé, 0 brouillon, 1 validé, 2 accepté, 3 refusé, 4 facturé).')]
     public function proposals(?int $thirdparty_id = null, ?int $status = null, ?string $from = null, ?string $to = null, int $limit = 25, int $offset = 0): array
     {
         return $this->listing('proposal', $thirdparty_id, $status, $from, $to, $limit, $offset);
@@ -139,17 +149,46 @@ final class SalesTools
         return $doc;
     }
 
+    /** @return array{status_label:string,valid_until:?string,expired:?bool} */
+    private function proposalState(int $status, ?string $until): array
+    {
+        return [
+            'status_label' => match ($status) {
+                -1 => 'Annulé', 0 => 'Brouillon', 1 => 'Validé', 2 => 'Accepté', 3 => 'Refusé', 4 => 'Facturé',
+                default => 'Inconnu',
+            },
+            'valid_until' => $until,
+            // La date affichée sur le devis reste valable jusqu’à la fin de la journée.
+            'expired' => $until === null ? null : $until < dol_print_date(dol_now(), '%Y-%m-%d'),
+        ];
+    }
+
+    /** @return array<string,mixed> */
+    private function state(\Propal|\Commande|\Facture $doc): array
+    {
+        $state = [
+            'id' => (int) $doc->id, 'ref' => $doc->ref, 'status' => (int) $doc->status,
+            'date' => dol_print_date($doc->date, '%Y-%m-%d'), 'total_ttc' => $doc->total_ttc,
+            'validated_on' => $doc->date_validation ? dol_print_date($doc->date_validation, '%Y-%m-%d') : null,
+        ];
+        if ($doc instanceof \Propal) {
+            $state += $this->proposalState((int) $doc->status, $doc->fin_validite ? dol_print_date($doc->fin_validite, '%Y-%m-%d') : null);
+            $state['accepted_on'] = in_array((int) $doc->status, [\Propal::STATUS_SIGNED, \Propal::STATUS_BILLED], true) && $doc->date_signature
+                ? dol_print_date($doc->date_signature, '%Y-%m-%d') : null;
+        }
+        return $state;
+    }
+
     /** @return array<string,mixed> */
     private function details(string $kind, ?int $id, ?string $ref): array
     {
         global $user;
         $doc = $this->load($kind, $id, $ref);
         $data = [
-            'id' => (int) $doc->id, 'ref' => $doc->ref, 'thirdparty_id' => (int) $doc->socid,
-            'status' => (int) $doc->status, 'date' => dol_print_date($doc->date, '%Y-%m-%d'),
-            'total_ht' => $doc->total_ht, 'total_tva' => $doc->total_tva, 'total_ttc' => $doc->total_ttc,
+            'thirdparty_id' => (int) $doc->socid,
+            'total_ht' => $doc->total_ht, 'total_tva' => $doc->total_tva,
             'currency' => getDolCurrency(), 'lines' => [],
-        ];
+        ] + $this->state($doc);
         if ($doc instanceof \Facture) {
             $data['type'] = (int) $doc->type;
             $data['remaining_balance'] = $doc->getRemainToPay();
@@ -157,8 +196,14 @@ final class SalesTools
         }
         $remaining = $doc instanceof \Commande && isModEnabled('expedition') && $user->hasRight('expedition', 'lire')
             ? FulfillmentTools::remaining($doc) : [];
+        [$markers, $summary] = Subtotals::read($doc);
         foreach ($doc->lines as $line) {
+            if ((int) $line->product_type === 9) {
+                $data['lines'][] = Subtotals::presentation($line, $markers);
+                continue;
+            }
             $record = [
+                'line_type' => (int) $line->product_type === 1 ? 'service' : 'product', 'rank' => (int) ($line->rang ?? 0),
                 'id' => (int) $line->id, 'product_id' => (int) $line->fk_product,
                 'description' => $line->desc, 'quantity' => $line->qty, 'unit_price_ht' => $line->subprice,
                 'vat_rate' => $line->tva_tx, 'discount_percent' => $line->remise_percent,
@@ -169,11 +214,11 @@ final class SalesTools
             }
             $data['lines'][] = $record;
         }
-        return $data;
+        return $data + $summary;
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'proposal_get', description: 'Lire un devis client et ses lignes par id ou référence exacte.')]
+    #[McpTool(name: 'proposal_get', description: 'Lire un devis par id ou référence exacte, avec lignes, statut, validation et fin de validité incluse. Une date dépassée ne classe pas le devis comme refusé.')]
     public function proposal(?int $id = null, ?string $ref = null): array
     {
         return $this->details('proposal', $id, $ref);
@@ -194,7 +239,7 @@ final class SalesTools
     }
 
     /** @return array<string,mixed> */
-    private function create(string $kind, int $thirdparty_id, ?string $date, int $valid_days = 30): array
+    private function create(string $kind, int $thirdparty_id, ?string $date, ?int $valid_days = null, ?string $valid_until = null): array
     {
         global $user;
         [$module] = $this->type($kind);
@@ -204,8 +249,18 @@ final class SalesTools
         $doc->socid = $thirdparty_id;
         $doc->date = $date === null ? dol_now() : Access::date($date);
         if ($doc instanceof \Propal) {
+            if ($valid_days !== null && $valid_until !== null) {
+                throw new ToolCallException('Choisir une durée valid_days ou une date valid_until.');
+            }
+            // Comme la fiche, partir de midi, y compris au changement d’heure.
+            $date ??= dol_print_date($doc->date, '%Y-%m-%d');
+            $doc->date = Access::date($date);
+            if ($valid_until !== null) {
+                $valid_days = $this->validityDays($date, $valid_until);
+            }
+            $valid_days ??= getDolGlobalInt('PROPALE_VALIDITY_DURATION', 15);
             if ($valid_days < 1 || $valid_days > 3650) {
-                throw new ToolCallException('Validité du devis hors limites.');
+                throw new ToolCallException('La validité du devis doit être comprise entre 1 et 3650 jours.');
             }
             $doc->duree_validite = $valid_days;
         }
@@ -214,17 +269,62 @@ final class SalesTools
         }
         $doc->cond_reglement_id = (int) $doc->thirdparty->cond_reglement_id;
         $doc->mode_reglement_id = (int) $doc->thirdparty->mode_reglement_id;
-        if ($doc->create($user) <= 0) {
-            throw new ToolCallException('Création du brouillon refusée par Dolibarr.');
-        }
-        return ['id' => (int) $doc->id, 'status' => 0];
+        Access::transaction(function () use ($doc, $user, $valid_until): int {
+            if ($doc->create($user) <= 0) {
+                throw new ToolCallException('Création du brouillon refusée par Dolibarr.');
+            }
+            $this->verifyState($doc, 0, $valid_until);
+            return (int) $doc->id;
+        });
+        return $this->state($doc);
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'proposal_create', description: 'Créer un devis en brouillon vide pour un tiers. Date facultative AAAA-MM-JJ. Ajouter ensuite les lignes avec proposal_add_line.')]
-    public function createProposal(int $thirdparty_id, ?string $date = null, int $valid_days = 30): array
+    #[McpTool(name: 'proposal_create', description: 'Créer un devis brouillon vide. Date du devis et valid_until au format AAAA-MM-JJ. Indiquer soit la fin de validité incluse, soit valid_days (1 à 3650 jours), sinon utiliser la durée configurée dans Dolibarr.')]
+    public function createProposal(int $thirdparty_id, ?string $date = null, ?int $valid_days = null, ?string $valid_until = null): array
     {
-        return $this->create('proposal', $thirdparty_id, $date, $valid_days);
+        return $this->create('proposal', $thirdparty_id, $date, $valid_days, $valid_until);
+    }
+
+    private function validityDays(string $date, string $until): int
+    {
+        Access::date($until);
+        $days = (int) (new \DateTimeImmutable($date))->diff(new \DateTimeImmutable($until))->format('%r%a');
+        if ($days < 1 || $days > 3650) {
+            throw new ToolCallException('Choisir une date de fin entre 1 et 3650 jours après la date du devis.');
+        }
+        return $days;
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'proposal_set_validity', description: 'Modifier la fin de validité incluse (valid_until, AAAA-MM-JJ) d’un devis brouillon uniquement. Confirmer sa référence actuelle.')]
+    public function setValidity(int $id, string $valid_until, string $expected_ref): array
+    {
+        $state = [];
+        Access::transaction(function () use ($id, $valid_until, $expected_ref, &$state): int {
+            global $user;
+            $doc = $this->draft('proposal', $id);
+            if (!$doc instanceof \Propal || $doc->ref !== $expected_ref || !$doc->date) {
+                throw new ToolCallException('Vérifier la référence et la date du devis brouillon.');
+            }
+            $this->validityDays(dol_print_date($doc->date, '%Y-%m-%d'), $valid_until);
+            if ($doc->set_echeance($user, Access::date($valid_until)) <= 0) {
+                throw new ToolCallException('Modification de la validité refusée par Dolibarr.');
+            }
+            $this->verifyState($doc, \Propal::STATUS_DRAFT, $valid_until);
+            $state = $this->state($doc);
+            return $id;
+        });
+        return $state;
+    }
+
+    /** Relire dans la transaction pour tenir compte de la numérotation et des déclencheurs. */
+    private function verifyState(\Propal|\Commande|\Facture $doc, int $status, ?string $until = null): void
+    {
+        if ($doc->fetch((int) $doc->id) <= 0 || (int) $doc->status !== $status || empty($doc->ref)
+            || ($until !== null && (!$doc instanceof \Propal || dol_print_date($doc->fin_validite, '%Y-%m-%d') !== $until))) {
+            throw new ToolCallException('État attendu non confirmé par Dolibarr.');
+        }
     }
 
     /** @return array<string,mixed> */
@@ -255,12 +355,21 @@ final class SalesTools
         return $this->load($kind, $id);
     }
 
-    private function draft(string $kind, int $id): \Propal|\Commande|\Facture
+    private function draft(string $kind, int $id, bool $validating = false): \Propal|\Commande|\Facture
     {
-        Access::check($this->type($kind)[0], 'creer');
+        [$module, , , $advanced] = $this->type($kind);
+        if ($validating && getDolGlobalString('MAIN_USE_ADVANCED_PERMS')) {
+            Access::check($module, $advanced, 'validate');
+        } else {
+            Access::check($module, 'creer');
+        }
         $doc = $this->lock($kind, $id);
         if ((int) $doc->status !== 0 || ($doc instanceof \Facture && (int) $doc->type !== \Facture::TYPE_STANDARD)) {
             throw new ToolCallException('Brouillon standard requis.');
+        }
+        if (!$validating && $doc instanceof \Facture) {
+            // Le bon reste la source des quantités et des montants de cette facture.
+            $this->ensureUnlinked('facture', $id, 'shipping');
         }
         if (!empty($doc->multicurrency_code) && $doc->multicurrency_code !== getDolCurrency()) {
             throw new ToolCallException('Modifier les pièces en devise étrangère dans Dolibarr.');
@@ -362,6 +471,22 @@ final class SalesTools
     }
 
     /** @return array<string,int> */
+    #[McpTool(name: 'sales_add_title', description: 'Ouvrir une section native en fin de brouillon client (kind proposal, order ou invoice). Niveau 1 par défaut, 2 pour un sous-groupe. Conserver line_id pour sales_add_subtotal.')]
+    public function addTitle(string $kind, int $id, string $title, int $level = 1): array
+    {
+        $lineId = Access::transaction(fn (): int => Subtotals::append($this->draft($kind, $id), $title, $level, null));
+        return ['id' => $id, 'line_id' => $lineId];
+    }
+
+    /** @return array<string,int> */
+    #[McpTool(name: 'sales_add_subtotal', description: 'Clore le dernier titre ouvert avec son vrai sous-total Dolibarr sur brouillon proposal, order ou invoice. title_id est le line_id du titre. Relire subtotal_ht sans le rajouter au total.')]
+    public function addSubtotal(string $kind, int $id, int $title_id): array
+    {
+        $lineId = Access::transaction(fn (): int => Subtotals::append($this->draft($kind, $id), '', 0, $title_id));
+        return ['id' => $id, 'line_id' => $lineId, 'title_id' => $title_id];
+    }
+
+    /** @return array<string,int> */
     #[McpTool(name: 'sales_remove_line', description: 'Supprimer une ligne simple d’un brouillon client. Indiquer kind (proposal, order ou invoice), id du document et line_id à supprimer.')]
     public function removeLine(string $kind, int $id, int $line_id): array
     {
@@ -370,7 +495,7 @@ final class SalesTools
             $doc = $this->draft($kind, $id);
             Access::id($line_id);
             foreach ($doc->lines as $line) {
-                if ((int) $line->id === $line_id && empty($line->special_code) && empty($line->fk_remise_except)) {
+                if ((int) $line->id === $line_id && (int) $line->product_type !== 9 && empty($line->special_code) && empty($line->fk_remise_except)) {
                     return $doc instanceof \Commande ? $doc->deleteLine($user, $line_id) : $doc->deleteLine($line_id);
                 }
             }
@@ -379,38 +504,66 @@ final class SalesTools
         return ['id' => $id, 'deleted_line_id' => $line_id];
     }
 
-    /** @return array<string,int> */
-    #[McpTool(name: 'proposal_close', description: 'Enregistrer la décision déjà reçue du client, accepted ou refused, sur un devis validé. Ce classement ne signe pas le devis. Confirmer la référence et le montant TTC.')]
-    public function closeProposal(int $id, string $decision, string $expected_ref, float $expected_total_ttc): array
+    private function confirm(\Propal|\Commande|\Facture $doc, string $ref, float $total): void
     {
-        Access::check('propal', 'creer');
+        if (!$doc->lines || $ref === '' || $doc->ref !== $ref || !is_finite($total) || (float) $doc->total_ttc !== $total) {
+            throw new ToolCallException('Relire les lignes, la référence et le montant TTC exact de la pièce.');
+        }
+    }
+
+    private function checkValidity(\Propal $doc, bool $accepting): void
+    {
+        $today = dol_print_date(dol_now(), '%Y-%m-%d');
+        $date = dol_print_date($doc->date, '%Y-%m-%d');
+        $until = dol_print_date($doc->fin_validite, '%Y-%m-%d');
+        if (!$date || !$until || $until < $date || $until < $today || ($accepting && $date > $today)) {
+            throw new ToolCallException('Devis hors validité. Vérifier la date et la fin de validité incluse.');
+        }
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'proposal_close', description: 'Enregistrer une décision déjà reçue du client sur un devis validé. accepted exige un devis en cours de validité. refused reste possible après expiration. Confirmer référence et TTC. Le motif facultatif reason est ajouté à la note privée. Aucune signature électronique.')]
+    public function closeProposal(int $id, string $decision, string $expected_ref, float $expected_total_ttc, ?string $reason = null): array
+    {
         if (getDolGlobalString('MAIN_USE_ADVANCED_PERMS')) {
             Access::check('propal', 'propal_advance', 'close');
+        } else {
+            Access::check('propal', 'creer');
         }
-        $status = Access::transaction(function () use ($id, $decision, $expected_ref, $expected_total_ttc): int {
+        $note = $reason === null ? '' : Access::text($reason, 1000);
+        $state = [];
+        Access::transaction(function () use ($id, $decision, $expected_ref, $expected_total_ttc, $note, &$state): int {
             global $user;
             $doc = $this->lock('proposal', $id);
-            if (!$doc instanceof \Propal || (int) $doc->status !== \Propal::STATUS_VALIDATED || !$doc->lines
-                || $doc->ref !== $expected_ref || !is_finite($expected_total_ttc)
-                || abs((float) $doc->total_ttc - $expected_total_ttc) > 0.000001) {
-                throw new ToolCallException('Vérifier le statut validé, la référence et le montant TTC du devis.');
+            if (!$doc instanceof \Propal || (int) $doc->status !== \Propal::STATUS_VALIDATED) {
+                throw new ToolCallException('Un devis validé en attente de réponse est requis.');
             }
+            $this->confirm($doc, $expected_ref, $expected_total_ttc);
             $status = match ($decision) {
                 'accepted' => \Propal::STATUS_SIGNED,
                 'refused' => \Propal::STATUS_NOTSIGNED,
                 default => throw new ToolCallException('Décision attendue : accepted ou refused.'),
             };
-            if (getDolGlobalString('WORKFLOW_PROPAL_AUTOCREATE_ORDER') || getDolGlobalString('ORDER_VALID_AFTER_CLOSE_PROPAL')
-                || (!empty($doc->multicurrency_code) && $doc->multicurrency_code !== getDolCurrency())) {
-                throw new ToolCallException('Automatisation ou devise étrangère active, classer le devis dans Dolibarr.');
+            if (!empty($doc->multicurrency_code) && $doc->multicurrency_code !== getDolCurrency()) {
+                throw new ToolCallException('Classer le devis en devise étrangère dans Dolibarr.');
+            }
+            if ($status === \Propal::STATUS_SIGNED) {
+                $this->checkValidity($doc, true);
+                Subtotals::check($doc);
+                if (isModEnabled('workflow') && isModEnabled('order') && getDolGlobalString('WORKFLOW_PROPAL_AUTOCREATE_ORDER')) {
+                    throw new ToolCallException('Création automatique de commande active. Accepter le devis dans Dolibarr.');
+                }
             }
             $this->ensureUnlinked('propal', $id, 'commande');
-            if ($doc->closeProposal($user, $status) <= 0) {
+            $this->ensureUnlinked('propal', $id, 'facture');
+            if ($doc->closeProposal($user, $status, $note) <= 0) {
                 throw new ToolCallException('Classement refusé par Dolibarr.');
             }
-            return $status;
+            $this->verifyState($doc, $status);
+            $state = $this->state($doc);
+            return $id;
         });
-        return ['id' => $id, 'status' => $status];
+        return $state + ['decision' => $decision];
     }
 
     /** @return array<string,int> */
@@ -431,8 +584,13 @@ final class SalesTools
                 throw new ToolCallException('Validation automatique active, convertir dans Dolibarr.');
             }
             $this->ensureUnlinked('propal', $proposal_id, 'commande');
+            $structured = Subtotals::check($source);
             $order = new \Commande($db);
-            return $order->createFromProposal($source, $user);
+            $result = $order->createFromProposal($source, $user);
+            if ($result > 0 && $structured) {
+                Subtotals::preserve($source, $order);
+            }
+            return $result;
         });
         return ['id' => $order_id, 'status' => 0];
     }
@@ -454,74 +612,141 @@ final class SalesTools
             if (!empty($source->multicurrency_code) && $source->multicurrency_code !== getDolCurrency()) {
                 throw new ToolCallException('Facturer la commande en devise étrangère dans Dolibarr.');
             }
-            $this->ensureUnlinked('commande', $order_id, 'facture');
-            // Une liaison manuelle peut exister dans les deux sens et uniquement sur le bon.
-            $sql = 'SELECT MAX(e.fk_statut) AS status, MAX(e.billed) AS billed, COUNT(f.rowid) AS invoices'
-                .' FROM '.MAIN_DB_PREFIX.'element_element l JOIN '.MAIN_DB_PREFIX.'expedition e'
-                ." ON (l.sourcetype = 'commande' AND l.fk_source = ".$order_id." AND l.targettype = 'shipping' AND e.rowid = l.fk_target)"
-                ." OR (l.targettype = 'commande' AND l.fk_target = ".$order_id." AND l.sourcetype = 'shipping' AND e.rowid = l.fk_source)"
-                .' LEFT JOIN '.MAIN_DB_PREFIX."element_element f ON (f.sourcetype = 'shipping' AND f.fk_source = e.rowid AND f.targettype = 'facture')"
-                ." OR (f.targettype = 'shipping' AND f.fk_target = e.rowid AND f.sourcetype = 'facture')"
-                .' WHERE e.entity = '.(int) $source->entity;
-            $shipment = Access::one($sql);
-            if ($shipment['billed'] || $shipment['invoices']) {
-                throw new ToolCallException('Une expédition est déjà facturée ou liée à une facture.');
-            }
-            if (is_numeric($shipment['status']) && $shipment['status'] > 0 && !$confirm_full_order) {
-                throw new ToolCallException('Expédition existante. Utiliser shipment_billing_preview ou confirmer explicitement la facturation intégrale.');
-            }
+            $this->checkOrderBilling($source, $confirm_full_order);
+            $structured = Subtotals::check($source);
             $invoice = new \Facture($db);
             // createFromOrder renvoie un code de succès, pas l'identifiant.
             if ($invoice->createFromOrder($source, $user) <= 0) {
                 throw new ToolCallException('Facturation refusée par Dolibarr.');
+            }
+            if ($structured) {
+                Subtotals::preserve($source, $invoice);
             }
             return (int) $invoice->id;
         });
         return ['id' => $invoiceId, 'status' => 0];
     }
 
-    private function ensureUnlinked(string $source, int $id, string $target): void
+    /** Refaire les contrôles si un bon ou une autre facture est apparu depuis la création. */
+    private function checkOrderBilling(\Commande $source, bool $confirm_full_order, ?\Facture $draft = null): void
+    {
+        $order_id = (int) $source->id;
+        if ((int) $source->status !== \Commande::STATUS_CLOSED && isModEnabled('workflow')
+            && getDolGlobalString('WORKFLOW_ORDER_AUTOCREATE_INVOICE')) {
+            throw new ToolCallException('La clôture de la commande créera automatiquement une facture. Vérifier les pièces dans Dolibarr.');
+        }
+        $this->ensureUnlinked('commande', $order_id, 'facture', (int) $draft?->id);
+        // Une liaison manuelle peut exister dans les deux sens et uniquement sur le bon.
+        $sql = 'SELECT MAX(e.fk_statut) AS status, MAX(e.billed) AS billed, COUNT(f.rowid) AS invoices'
+            .' FROM '.MAIN_DB_PREFIX.'element_element l JOIN '.MAIN_DB_PREFIX.'expedition e'
+            ." ON (l.sourcetype = 'commande' AND l.fk_source = ".$order_id." AND l.targettype = 'shipping' AND e.rowid = l.fk_target)"
+            ." OR (l.targettype = 'commande' AND l.fk_target = ".$order_id." AND l.sourcetype = 'shipping' AND e.rowid = l.fk_source)"
+            .' LEFT JOIN '.MAIN_DB_PREFIX."element_element f ON (f.sourcetype = 'shipping' AND f.fk_source = e.rowid AND f.targettype = 'facture')"
+            ." OR (f.targettype = 'shipping' AND f.fk_target = e.rowid AND f.sourcetype = 'facture')"
+            .' WHERE e.entity = '.(int) $source->entity;
+        $shipment = Access::one($sql);
+        if ($shipment['billed'] || $shipment['invoices']) {
+            throw new ToolCallException('Une expédition est déjà facturée ou liée à une facture.');
+        }
+        if (is_numeric($shipment['status']) && $shipment['status'] > 0) {
+            if (!$confirm_full_order) {
+                throw new ToolCallException('Expédition existante. Utiliser shipment_billing_preview ou confirmer explicitement la facturation intégrale.');
+            }
+            if ($draft && (price2num($source->total_ht, 'MT') != price2num($draft->total_ht, 'MT')
+                || price2num($source->total_ttc, 'MT') != price2num($draft->total_ttc, 'MT'))) {
+                throw new ToolCallException('Les montants HT ou TTC ne correspondent plus à la commande intégrale.');
+            }
+        }
+    }
+
+    private function checkLinkedOrder(\Facture $invoice, bool $confirmFullOrder): void
+    {
+        $id = (int) $invoice->id;
+        $links = Access::rows("SELECT CASE WHEN sourcetype = 'commande' THEN fk_source ELSE fk_target END AS order_id"
+            .' FROM '.MAIN_DB_PREFIX.'element_element'
+            ." WHERE (sourcetype = 'commande' AND targettype = 'facture' AND fk_target = $id)"
+            ." OR (targettype = 'commande' AND sourcetype = 'facture' AND fk_source = $id)", 2, forUpdate: true);
+        if (!$links['count']) {
+            return;
+        }
+        if ($links['count'] !== 1 || !is_numeric($links['rows'][0]['order_id'])) {
+            throw new ToolCallException('Plusieurs commandes liées. Vérifier la répartition dans Dolibarr.');
+        }
+        $order = $this->lock('order', (int) $links['rows'][0]['order_id']);
+        if (!$order instanceof \Commande || (int) $order->socid !== (int) $invoice->socid
+            || !in_array((int) $order->status, [1, 2, 3], true) || $order->billed) {
+            throw new ToolCallException('Vérifier le client, le statut et les factures de la commande liée.');
+        }
+        if (isModEnabled('workflow') && getDolGlobalString('WORKFLOW_INVOICE_AMOUNT_CLASSIFY_BILLED_ORDER')
+            && getDolGlobalString('WORKFLOW_CLASSIFY_IF_AMOUNTS_ARE_DIFFERENTS')
+            && price2num($order->total_ht, 'MT') != price2num($invoice->total_ht, 'MT')) {
+            throw new ToolCallException('Le workflow classerait la commande facturée malgré un écart HT. Vérifier dans Dolibarr.');
+        }
+        $this->checkOrderBilling($order, $confirmFullOrder, $invoice);
+    }
+
+    private function ensureUnlinked(string $source, int $id, string $target, int $exceptId = 0): void
     {
         global $db;
         // Les liaisons manuelles de Dolibarr peuvent aussi être inversées.
         $result = $db->query('SELECT rowid FROM '.MAIN_DB_PREFIX.'element_element'
-            ." WHERE (sourcetype = '$source' AND fk_source = $id AND targettype = '$target')"
-            ." OR (targettype = '$source' AND fk_target = $id AND sourcetype = '$target') FOR UPDATE");
+            ." WHERE (sourcetype = '$source' AND fk_source = $id AND targettype = '$target' AND fk_target <> $exceptId)"
+            ." OR (targettype = '$source' AND fk_target = $id AND sourcetype = '$target' AND fk_source <> $exceptId) FOR UPDATE");
         if (!$result || $result === true) {
             throw new ToolCallException('Vérification des pièces liées impossible.');
         }
         $linked = $db->num_rows($result) > 0;
         $db->free($result);
         if ($linked) {
-            throw new ToolCallException('Un document cible est déjà lié à cette pièce.');
+            throw new ToolCallException($target === 'shipping'
+                ? 'Les lignes de cette facture sont déterminées par le bon de livraison lié.'
+                : 'Un document cible est déjà lié à cette pièce.');
         }
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'sales_validate', description: 'Valider définitivement un brouillon client après accord explicite. kind vaut proposal, order ou invoice. Confirmer la référence actuelle et le montant TTC attendu.')]
-    public function validate(string $kind, int $id, string $expected_ref, float $expected_total_ttc): array
+    #[McpTool(name: 'sales_validate', description: 'Valider un brouillon client après accord explicite sur sa référence et son TTC. kind vaut proposal, order ou invoice. Renvoie la référence définitive. Pour un devis, la validation précède la décision du client. Si la commande est déjà expédiée, reconfirmer la facturation intégrale avec confirm_full_order.')]
+    public function validate(string $kind, int $id, string $expected_ref, float $expected_total_ttc, bool $confirm_full_order = false): array
     {
-        Access::transaction(function () use ($kind, $id, $expected_ref, $expected_total_ttc): int {
+        $state = [];
+        Access::transaction(function () use ($kind, $id, $expected_ref, $expected_total_ttc, $confirm_full_order, &$state): int {
             global $user;
-            [$module, , , $advanced] = $this->type($kind);
-            if (getDolGlobalString('MAIN_USE_ADVANCED_PERMS')) {
-                Access::check($module, $advanced, 'validate');
+            $doc = $this->draft($kind, $id, validating: true);
+            Subtotals::check($doc);
+            $this->confirm($doc, $expected_ref, $expected_total_ttc);
+            if ($doc instanceof \Propal) {
+                if (getDolGlobalString('PROPAL_SKIP_ACCEPT_REFUSE')) {
+                    throw new ToolCallException('Validation et signature combinées. Effectuer cette opération dans Dolibarr.');
+                }
+                $this->checkValidity($doc, false);
             }
-            $doc = $this->draft($kind, $id);
-            if (!$doc->lines || $expected_ref !== $doc->ref || !is_finite($expected_total_ttc)
-                || abs((float) $doc->total_ttc - $expected_total_ttc) > 0.000001) {
-                throw new ToolCallException('Vérifier la référence, les lignes et le montant TTC du brouillon.');
+            if ($doc->total_ttc < 0 && !getDolGlobalString(match (true) {
+                $doc instanceof \Propal => 'PROPAL_ENABLE_NEGATIVE',
+                $doc instanceof \Commande => 'ORDER_ENABLE_NEGATIVE',
+                default => 'FACTURE_ENABLE_NEGATIVE',
+            })) {
+                throw new ToolCallException('Montant TTC négatif interdit par la configuration Dolibarr.');
             }
-            if (isModEnabled('stock') && (($kind === 'order' && getDolGlobalString('STOCK_CALCULATE_ON_VALIDATE_ORDER'))
+            if (isModEnabled('stock') && $doc->hasProductsOrServices(getDolGlobalString('STOCK_SUPPORTS_SERVICES') ? 1 : 2)
+                && (($kind === 'order' && getDolGlobalString('STOCK_CALCULATE_ON_VALIDATE_ORDER'))
                 || ($kind === 'invoice' && getDolGlobalString('STOCK_CALCULATE_ON_BILL')))) {
                 throw new ToolCallException('Mouvement de stock automatique, valider dans Dolibarr.');
             }
             if ($doc instanceof \Facture) {
-                (new ShipmentBillingTools())->checkBeforeValidation($doc);
-                return $doc->validate($user);
+                if (!(new ShipmentBillingTools())->checkBeforeValidation($doc)) {
+                    $this->checkLinkedOrder($doc, $confirm_full_order);
+                }
+                $result = $doc->validate($user);
+            } else {
+                $result = $doc->valid($user);
             }
-            return $doc->valid($user);
+            if ($result <= 0) {
+                throw new ToolCallException('Validation refusée par Dolibarr. Vérifier la fiche et sa numérotation.');
+            }
+            $this->verifyState($doc, $doc::STATUS_VALIDATED);
+            $state = $this->state($doc);
+            return $id;
         });
-        return ['id' => $id, 'validated' => true];
+        return $state + ['validated' => true];
     }
 }

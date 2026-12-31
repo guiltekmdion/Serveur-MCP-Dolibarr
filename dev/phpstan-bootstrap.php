@@ -19,3 +19,4 @@ if (!defined('MAIN_DB_PREFIX')) {
     define('MAIN_DB_PREFIX', 'llx_');
 }
 if (!defined('DOL_VERSION')) { define('DOL_VERSION', '24.0.4'); }
+if (!defined('SUBTOTALS_SPECIAL_CODE')) { define('SUBTOTALS_SPECIAL_CODE', 81); }

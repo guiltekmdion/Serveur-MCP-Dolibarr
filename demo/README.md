@@ -60,18 +60,19 @@ Le premier test utilise les identifiants de démonstration et vérifie l’authe
 
 La cible est limitée à 127.0.0.1. Utiliser `--port` si le port local diffère de 8080. Le script d’initialisation réserve les écritures à cette démo en les activant explicitement. Les relances restent désactivées. Ne jamais utiliser un volume de production dans cette démo.
 
-## Opérations avancées de la version 1.4
+## Opérations avancées de la version 1.5
 
 Ces scénarios utilisent une démo locale jetable en euros, avec les écritures ouvertes et les relances désactivées. Ils créent des pièces validées. Utiliser Python 3 sans optimisation. Garder les sorties de stock automatiques à la validation des ventes désactivées pour cette recette.
 
 | Commande depuis le dossier de démo | Conditions et vérifications |
 |---|---|
+| `python3 ../dev/subtotals_test.py --write-demo` | Démo neuve avec Sous-totaux natif, titres et sous-totaux actifs sur les trois pièces de vente, profondeur 2 et modèles PDF standard. Vérifie les deux niveaux, la conversion du devis en commande puis en facture et la génération des PDF. |
 | `python3 ../dev/shipment_test.py --write-demo` | Validation du bon, double appel et contrôle du stock cumulé sur deux lignes du même produit. |
 | `python3 ../dev/shipment_billing_test.py --write-demo` | Facturation par expédition autorisée et sans facturation intégrale automatique. Les validations de facture ne doivent pas déclencher de déstockage. Deux expéditions de 3 puis 7 unités, prix modifié au catalogue, factures de 90 et 210 € TTC. |
-| `python3 ../dev/sales_test.py --write-demo` | Tarification simple, devis accepté ou refusé, conversion unique et deux expéditions partielles. |
-| `python3 ../dev/purchase_test.py --write-demo` | Fournisseurs actifs, lignes à deux taux de TVA, contrôle des montants et des approbations. |
+| `python3 ../dev/sales_test.py --write-demo` | Durée configurée, date explicite, échéance incluse, devis expiré, accepté ou refusé, conversion unique et deux expéditions partielles. |
+| `python3 ../dev/purchase_test.py --write-demo` | Fournisseurs actifs, lignes à deux taux de TVA, contrôle des montants, approbation et refus. |
 | `python3 ../dev/inventory_test.py --write-demo` | Tarification simple et stocks. Pour tester aussi les lots, préparer le produit décrit en tête du script et définir `MCP_DEMO_LOT=1`. |
 | `python3 ../dev/finance_test.py --write-demo` | Créer au préalable un compte courant fictif en EUR de référence `LOCALTEST`. Activer les notes de frais et les taux français. Contrôle du solde après chaque virement, des doublons et de la note à deux lignes. |
 | `python3 ../dev/documents_test.py --write-demo` | Modèles PDF standards de devis, commande et facture. Activer les deux options de fichiers dans la démo pour tester aussi le téléchargement, le dépôt et le refus des doublons. |
 
-Pour vérifier le filtrage, repasser le MCP en lecture seule et relancer `python3 ../dev/integration.py` sans option d’écriture. Le test vérifie les annotations du catalogue et les modèles de requêtes. Les essais spécifiques aux droits avancés et à la concurrence sont décrits dans [la recette 1.4](../docs/API-24.md).
+Pour vérifier le filtrage, repasser le MCP en lecture seule et relancer `python3 ../dev/integration.py` sans option d’écriture. Le test vérifie les annotations du catalogue et les modèles de requêtes. Les essais spécifiques aux droits avancés et à la concurrence sont décrits dans [la recette 1.5](../docs/API-24.md).

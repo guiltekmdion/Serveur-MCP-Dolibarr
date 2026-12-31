@@ -36,9 +36,34 @@ def main():
             assert approved["status"] == (1 if approved["double_approval"] else 2)
             call("supplier_order_approve", **params, reject=True)
             call("supplier_order_approve", **params, second_level=True, reject=True)
+            if approved["status"] == 2:
+                call("supplier_order_refuse", **params, reject=True)
+            else:
+                refused = call("supplier_order_refuse", **params)
+                assert refused["status"] == 9 and refused["first_approver_id"] == approved["first_approver_id"]
+                call("supplier_order_approve", **params, second_level=True, reject=True)
         else:
             assert float(valid["remaining_balance"]) == 142
-    print("Achats multilignes, montants, validations et approbations vérifiés.")
+
+    for reason in [None, "Tarif à revoir"]:
+        doc = call("supplier_order_create", supplier_id=party, description="Transport", quantity=1, unit_price_ht=50, vat_rate=20)
+        obj = dict(kind="order", id=doc["id"])
+        draft = call("supplier_get", **obj)
+        check = dict(expected_ref=draft["ref"], expected_total_ttc=draft["total_ttc"])
+        call("supplier_order_refuse", id=doc["id"], **check, reject=True)
+        valid = call("supplier_validate", **obj, **check)
+        params = dict(id=doc["id"], expected_ref=valid["ref"], expected_total_ttc=valid["total_ttc"])
+        for change in [dict(expected_ref="ERR"), dict(expected_total_ttc=61), dict(reason="<b>Refus</b>")]:
+            call("supplier_order_refuse", **{**params, **change}, reject=True)
+        assert call("supplier_get", **obj)["status"] == 1
+        if reason is not None:
+            params["reason"] = reason
+        refused = call("supplier_order_refuse", **params)
+        assert refused["status"] == 9 and refused["id"] == doc["id"]
+        assert call("supplier_get", **obj)["status"] == 9
+        call("supplier_order_refuse", **params, reject=True)
+        call("supplier_order_approve", id=doc["id"], expected_ref=valid["ref"], expected_total_ttc=60, reject=True)
+    print("Achats multilignes, montants, validations, approbations et refus vérifiés.")
 
 
 if __name__ == "__main__":
