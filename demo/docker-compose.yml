@@ -1,6 +1,6 @@
 services:
   db:
-    image: mariadb:11
+    image: mariadb:lts
     environment:
       MARIADB_ROOT_PASSWORD: rootpass
       MARIADB_DATABASE: dolibarr
@@ -19,11 +19,11 @@ services:
     working_dir: /app
     volumes:
       - ../:/app
-    command: install --ignore-platform-reqs --no-interaction
+    command: install --no-interaction
     profiles: ["tools"]
 
   dolibarr:
-    image: dolibarr/dolibarr:21
+    image: dolibarr/dolibarr:24.0.4
     depends_on:
       db:
         condition: service_healthy
@@ -42,7 +42,7 @@ services:
       DOLI_COMPANY_COUNTRYCODE: "FR"
       DOLI_MODULES: "Societe,Facture,Stock"
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:80"
     volumes:
       - ../:/var/www/html/custom/mcpserver
       - ./docker-init.d:/var/www/scripts/docker-init.d

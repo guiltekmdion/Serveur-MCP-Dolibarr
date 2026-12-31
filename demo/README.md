@@ -1,11 +1,13 @@
 # Démo Docker — Dolibarr + MCP Server
 
-Environnement jetable pour démontrer le module en conditions réelles.
+Démo locale sur Dolibarr 24.0.4 et MariaDB LTS, avec des identifiants publics.
+Utiliser un projet Compose neuf pour éviter de migrer un ancien volume MariaDB de démonstration.
 
 ## Lancer
 
 ```bash
 cd demo
+export COMPOSE_PROJECT_NAME=mcpserver24
 docker compose run --rm composer            # installe vendor/ dans le module
 docker compose up -d                        # MariaDB + Dolibarr (données de démo)
 # attendre la fin de l'install (logs) :
@@ -19,10 +21,11 @@ docker compose logs -f dolibarr             # Ctrl-C quand "MCP demo pret" appar
 ## Démo MCP
 
 ```bash
-./run-demo.sh
+bash run-demo.sh
 ```
 
-Affiche le handshake MCP puis la liste des tiers issus des données de démo Dolibarr.
+Vérifie la négociation MCP 2025-11-25, liste les outils et appelle
+`thirdparty_list`. La dernière requête liste les outils sans session en MCP 2026-07-28.
 
 ## Analyse statique (PHPStan niveau 9)
 

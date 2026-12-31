@@ -2,7 +2,7 @@
 
 namespace Dolibarr\McpServer\Tools;
 
-use Mcp\Capability\Attribute\McpTool;
+use Mcp\Server\Capability\Attribute\McpTool;
 
 require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
 
@@ -152,6 +152,9 @@ class ThirdPartyTools
         global $db, $user;
         $this->requireRight('societe', 'creer');
 
+        if ($client < 0 || $client > 3 || $fournisseur < 0 || $fournisseur > 1) {
+            throw new \InvalidArgumentException("Valeurs attendues : client de 0 à 3, fournisseur de 0 à 1.");
+        }
         $obj = new \Societe($db);
         $obj->name = $name;
         $obj->email = (string) $email;
