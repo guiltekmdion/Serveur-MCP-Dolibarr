@@ -4,6 +4,9 @@
  * \brief   Page de configuration du module mcpserver.
  */
 
+if (!defined('CSRFCHECK_WITH_TOKEN')) {
+    define('CSRFCHECK_WITH_TOKEN', '1');
+}
 // Charger l'environnement Dolibarr (page HTML d'admin -> main.inc.php)
 $res = 0;
 if (file_exists(dirname(__FILE__)."/../../main.inc.php")) {
@@ -23,11 +26,18 @@ dol_include_once('/mcpserver/lib/mcpserver.lib.php');
 
 $langs->loadLangs(array("admin", "mcpserver@mcpserver"));
 
-if (empty($user->admin)) {
+if (empty($user->admin) || !isModEnabled('mcpserver')) {
     accessforbidden();
 }
 
-$action = GETPOST('action', 'aZ09');
+$action = GETPOST('action', 'aZ09', 2);
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $postedToken = GETPOST('token', 'none', 2);
+    if (!is_string($postedToken) || $postedToken === '' || !hash_equals(currentToken(), $postedToken)) {
+        http_response_code(403);
+        accessforbidden();
+    }
+}
 
 $switches = [
     'setenabled' => ['MCPSERVER_ENABLED', 'McpServerEnabled'],
@@ -37,7 +47,11 @@ $switches = [
     'setemail' => ['MCPSERVER_ALLOW_EMAIL', 'McpServerAllowEmail'],
 ];
 if (isset($switches[$action]) && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    $value = GETPOSTINT('value') === 1 ? 1 : 0;
+    $value = GETPOST('value', 'none', 2);
+    if (!in_array($value, ['0', '1'], true)) {
+        http_response_code(400);
+        exit;
+    }
     $ok = dolibarr_set_const($db, $switches[$action][0], $value, 'chaine', 0, '', $conf->entity);
     if ($ok > 0) {
         setEventMessages($langs->trans("RecordModifiedSuccessfully"), null, 'mesgs');
@@ -46,7 +60,25 @@ if (isset($switches[$action]) && $_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$endpoint = DOL_MAIN_URL_ROOT.'/custom/mcpserver/mcp/server.php';
+require_once __DIR__.'/../mcp/CatalogDomains.php';
+$domainLabels = \Dolibarr\McpServer\CatalogDomains::LABELS;
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && GETPOST('action', 'aZ09', 2) === 'setdomains') {
+    $domains = [];
+    foreach ($domainLabels as $code => $label) {
+        if (GETPOSTINT('domain_'.$code, 2, 1) === 1) {
+            $domains[] = $code;
+        }
+    }
+    $selection = count($domains) === count($domainLabels) ? 'all' : ($domains ? implode(',', $domains) : 'none');
+    $ok = dolibarr_set_const($db, 'MCPSERVER_DOMAINS', $selection, 'chaine', 0, '', $conf->entity);
+    if ($ok > 0) {
+        setEventMessages($langs->trans('RecordModifiedSuccessfully'), null, 'mesgs');
+    } else {
+        setEventMessages($langs->trans('Error'), null, 'errors');
+    }
+}
+
+$endpoint = rtrim($conf->file->dol_main_url_root, '/').'/custom/mcpserver/mcp/server.php';
 llxHeader('', $langs->trans("McpServerSetup"));
 
 $head = mcpserverAdminPrepareHead();
@@ -64,6 +96,19 @@ foreach ($switches as $command => [$constant, $label]) {
     print $enabled ? img_picto($langs->trans('Enabled'), 'switch_on') : img_picto($langs->trans('Disabled'), 'switch_off');
     print '</button></form></td></tr>';
 }
+
+$selectedDomains = \Dolibarr\McpServer\CatalogDomains::selected();
+print '<tr class="oddeven"><td class="valigntop">'.$langs->trans('McpDomains').'</td><td>';
+print '<form method="post"><input type="hidden" name="token" value="'.newToken().'">';
+print '<input type="hidden" name="action" value="setdomains">';
+print '<p class="opacitymedium">'.$langs->trans('McpDomainsHint').'</p>';
+foreach ($domainLabels as $code => $label) {
+    print '<label class="inline-block marginrightonly paddingbottomonly">';
+    print '<input type="checkbox" name="domain_'.$code.'" value="1"'.(in_array($code, $selectedDomains, true) ? ' checked' : '').'> ';
+    print $langs->trans($label).'</label> ';
+}
+print '<p class="opacitymedium">'.$langs->trans('McpDomainsLinks').'</p>';
+print '<button type="submit" class="button">'.$langs->trans('Save').'</button></form></td></tr>';
 
 // URL endpoint
 print '<tr class="oddeven"><td>'.$langs->trans("McpServerEndpoint").'</td><td><code>'.dol_escape_htmltag($endpoint).'</code></td></tr>';

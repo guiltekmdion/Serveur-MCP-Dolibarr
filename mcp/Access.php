@@ -7,7 +7,7 @@ use Mcp\Server\Exception\ToolCallException;
 /** Garde commune. Les noms de colonnes et requêtes viennent exclusivement du module. */
 final class Access
 {
-    public const VERSION = "1.5.0";
+    public const VERSION = "1.6.0";
 
     public static function can(string $module, string $right, ?string $subright = null): bool
     {
@@ -31,9 +31,15 @@ final class Access
         }
     }
 
+    public static function readOnly(): bool
+    {
+        return getDolGlobalString('MCPSERVER_READONLY', '1') !== '0'
+            || (defined('MCPSERVER_OAUTH_READONLY') && MCPSERVER_OAUTH_READONLY);
+    }
+
     public static function write(): void
     {
-        if (getDolGlobalString('MCPSERVER_READONLY', '1')) {
+        if (self::readOnly()) {
             throw new ToolCallException('Serveur MCP en lecture seule.');
         }
     }

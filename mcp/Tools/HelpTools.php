@@ -19,14 +19,15 @@ final class HelpTools
     private const TOPICS = [
         'acces' => [
             'Vérifier mon compte et retrouver un menu manquant',
-            'acces compte utilisateur utilisateurs droits permission permissions module modules inactif inactifs desactive absent introuvable bloque connexion cle api entite lecture seule mcp menu identifiant passe',
+            'acces compte utilisateur utilisateurs droits permission permissions module modules inactif inactifs desactive absent introuvable bloque connexion cle api entite lecture seule mcp menu identifiant passe oauth autorisation consentement revoquer jeton domaines catalogue',
             ['server_info', 'user_list', 'dolibarr_help'],
             [
                 'Ouvrez votre profil en haut à droite. Vérifiez le compte et l’entité utilisés par votre assistant.',
                 'Pour un menu absent, demandez à l’administrateur de vérifier Accueil → Configuration → Modules/Applications, puis les permissions de votre compte dans Utilisateurs et groupes.',
-                'Si le menu existe mais que l’action manque dans l’assistant, vérifiez la lecture seule et les options du module Serveur MCP. Reconnectez ensuite le client MCP.',
+                'Si le menu existe mais que l’action manque dans l’assistant, vérifiez les domaines sélectionnés, la lecture seule et les permissions du module Serveur MCP. Reconnectez ensuite le client MCP.',
+                'Avec OAuth, connectez-vous sur le site Dolibarr et vérifiez le nom du client et les droits demandés. Pour retirer son accès, ouvrez /custom/mcpserver/oauth/connections.php sous l’adresse de votre Dolibarr.',
             ],
-            'Les droits sont aussi vérifiés sur chaque dossier. Ne copiez jamais votre clé API dans une question.',
+            'Les droits sont aussi vérifiés sur chaque dossier. Ne copiez jamais une clé, un code ou un jeton dans une question.',
         ],
         'tiers' => [
             'Retrouver ou créer un client, un prospect ou un fournisseur',

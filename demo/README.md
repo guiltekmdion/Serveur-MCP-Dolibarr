@@ -76,3 +76,13 @@ Ces scénarios utilisent une démo locale jetable en euros, avec les écritures 
 | `python3 ../dev/documents_test.py --write-demo` | Modèles PDF standards de devis, commande et facture. Activer les deux options de fichiers dans la démo pour tester aussi le téléchargement, le dépôt et le refus des doublons. |
 
 Pour vérifier le filtrage, repasser le MCP en lecture seule et relancer `python3 ../dev/integration.py` sans option d’écriture. Le test vérifie les annotations du catalogue et les modèles de requêtes. Les essais spécifiques aux droits avancés et à la concurrence sont décrits dans [la recette 1.5](../docs/API-24.md).
+
+## Catalogue et autorisations de la version 1.6
+
+Depuis le dossier de démo, contrôler les droits, les domaines, la lecture seule et mesurer le volume de la réponse MCP. Ce test charge le SDK et les classes Dolibarr sans accéder à la base.
+
+```bash
+docker compose exec -w /var/www/html/custom/mcpserver dolibarr php dev/catalog_test.php
+```
+
+La [recette OAuth](../docs/OAUTH.md#6-tester-sur-une-démo-locale) utilise un frontal local HTTPS et un certificat approuvé. Le test commence par la page de connexion Dolibarr, crée des clients temporaires et vérifie aussi le maintien des accès par clé API. La démo HTTP standard garde OAuth désactivé.

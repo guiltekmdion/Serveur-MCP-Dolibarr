@@ -13,7 +13,7 @@ function mcpserverAdminPrepareHead()
 {
     global $langs, $conf;
 
-    $langs->load("mcpserver@mcpserver");
+    $langs->loadLangs(array("mcpserver@mcpserver", "mcpoauth@mcpserver"));
 
     $h = 0;
     $head = array();
@@ -21,6 +21,11 @@ function mcpserverAdminPrepareHead()
     $head[$h][0] = dol_buildpath("/mcpserver/admin/setup.php", 1);
     $head[$h][1] = $langs->trans("Settings");
     $head[$h][2] = 'settings';
+    $h++;
+
+    $head[$h][0] = dol_buildpath("/mcpserver/admin/oauth.php", 1);
+    $head[$h][1] = $langs->trans("McpOAuthTab");
+    $head[$h][2] = 'oauth';
     $h++;
 
     complete_head_from_modules($conf, $langs, null, $head, $h, 'mcpserver@mcpserver');
