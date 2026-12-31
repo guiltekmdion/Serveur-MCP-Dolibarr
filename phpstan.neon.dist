@@ -24,6 +24,7 @@ parameters:
         - ../../contact
         - ../../contrat
         - ../../expedition
+        - ../../subtotals
         - ../../fourn
         - ../../expensereport
         - ../../categories

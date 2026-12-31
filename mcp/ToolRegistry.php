@@ -73,8 +73,19 @@ final class ToolRegistry implements ReferenceHandlerInterface
             return Access::can('facture', 'lire') && Access::can('facture', 'paiement')
                 && Access::can('banque', 'lire') && Access::can('banque', 'modifier');
         }
-        if ($name === 'supplier_order_approve') {
+        if ($name === 'supplier_order_approve' || $name === 'supplier_order_refuse') {
             return Access::can('fournisseur', 'commande', 'lire') && Access::can('fournisseur', 'commande', 'approuver');
+        }
+        if ($name === 'sales_add_title' || $name === 'sales_add_subtotal') {
+            return Subtotals::available($name === 'sales_add_title');
+        }
+        if ($name === 'proposal_close') {
+            return Access::can('propal', 'lire') && Access::can('societe', 'lire')
+                && (getDolGlobalString('MAIN_USE_ADVANCED_PERMS')
+                    ? Access::can('propal', 'propal_advance', 'close') : Access::can('propal', 'creer'));
+        }
+        if ($name === 'proposal_set_validity') {
+            return Access::can('propal', 'lire') && Access::can('propal', 'creer') && Access::can('societe', 'lire');
         }
         $family = explode('_', $name, 2)[0];
         return match ($family) {

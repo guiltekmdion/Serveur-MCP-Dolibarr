@@ -91,7 +91,9 @@ def smoke():
     for query, topic in [("Comment facturer une expédition partielle ?", "facturation-expedition"),
                          ("Comment facturer uniquement les trois articles que je viens d’expédier ?", "facturation-expedition"),
                          ("Comment régler partiellement ma facture ?", "paiement-partiel"),
-                         ("shipment_billing_preview", "facturation-expedition"), ("devis", "devis")]:
+                         ("shipment_billing_preview", "facturation-expedition"), ("devis", "devis"),
+                         ("Comment utiliser les sous-totaux sur un devis ?", "sous-totaux"),
+                         ("validité du devis", "devis"), ("refuser une commande fournisseur", "commande-fournisseur")]:
         result = call("dolibarr_help", query=query)
         assert result["mode"] == "results" and result["articles"][0]["id"] == topic, (query, result)
     assert call("dolibarr_help", query="xyzzy")["mode"] == "summary"

@@ -1,8 +1,8 @@
-# Serveur MCP pour Dolibarr · 1.4.1
+# Serveur MCP pour Dolibarr · 1.5.0
 
 Module PHP natif pour interroger et piloter Dolibarr depuis un client [MCP](https://modelcontextprotocol.io/). Le serveur utilise les classes métier de l’ERP et le [SDK PHP officiel](https://github.com/modelcontextprotocol/php-sdk). Il n’embarque ni agent autonome ni service Node.
 
-**[Opérations avancées et limites de l’API](docs/API-24.md)** · **[Catalogue des 100 outils](docs/CATALOGUE.md)** · **[Audit des 50 cas](docs/AUDIT-MCP.md)** · **[Démo et tests](demo/README.md)**
+**[Opérations avancées et limites de l’API](docs/API-24.md)** · **[Catalogue des 104 outils](docs/CATALOGUE.md)** · **[Audit des 50 cas](docs/AUDIT-MCP.md)** · **[Démo et tests](demo/README.md)**
 
 ## Installation et mise à jour
 
@@ -24,6 +24,8 @@ Pour une mise à jour, remplacer les fichiers du module puis exécuter les deux 
 4. Connecter un client compatible Streamable HTTP à `https://<hôte>/custom/mcpserver/mcp/server.php`. Ajouter le préfixe de l’installation avant `/custom` si nécessaire. Définir l’en-tête secret `DOLAPIKEY` et, pour une entité précise, `DOLAPIENTITY` avec son identifiant positif.
 5. Contrôler `server_info` puis `thirdparty_list` avec `{"limit": 5}`. Vérifier les droits avec un compte restreint avant d’ouvrir les écritures.
 
+**Mise à jour vers la 1.5** — Sur une entité ouverte en écriture, vérifier aussi les droits de modification des devis et d’approbation fournisseur. Les utilisateurs autorisés à approuver peuvent désormais refuser une commande en attente. Sur chaque type de pièce client concerné, activer les titres et les sous-totaux dans le module natif Sous-totaux de Dolibarr 24. Ces options ne sont jamais activées automatiquement par le MCP.
+
 **Mise à jour vers la 1.4** — Les noms de la 1.3 sont conservés. Une entité déjà ouverte en écriture peut désormais autoriser la validation d’expéditions et la création de factures depuis ces expéditions. Vérifier les droits, les règles de déstockage et les automatisations. La lecture seule reste le réglage par défaut. Les relances, le téléchargement et le dépôt de PDF restent désactivés séparément par défaut.
 
 ## Connexion et accès distant
@@ -36,7 +38,7 @@ Le domaine de connexion doit correspondre à celui de `$dolibarr_main_url_root` 
 
 Demander par exemple « Comment facturer uniquement les trois articles que je viens d’expédier ? » ou « Comment enregistrer un paiement partiel ? ». Le client peut appeler `dolibarr_help` avec une question courte, un thème ou un nom d’outil. Sans argument, il obtient le sommaire. Pour une consultation complète, ouvrir la ressource `dolibarr://help`.
 
-Le guide local contient 28 fiches en français. Chaque fiche donne les étapes dans l’interface de Dolibarr, un point de vigilance et les outils correspondants visibles pour la session. Cette recherche par mots-clés ne consulte aucun service externe et ne lance aucune opération métier. Les libellés de menu peuvent varier selon les modules et la version.
+Le guide local contient 29 fiches en français. Chaque fiche donne les étapes dans l’interface de Dolibarr, un point de vigilance et les outils correspondants visibles pour la session. Cette recherche par mots-clés ne consulte aucun service externe et ne lance aucune opération métier. Les libellés de menu peuvent varier selon les modules et la version.
 
 ## Capacités et autorisations
 
@@ -46,14 +48,20 @@ Le serveur filtre les domaines selon les modules actifs et les droits de base. L
 |---|---|
 | Lecture seule, sans téléchargement | 51 |
 | Lecture seule avec téléchargement | 52 |
-| Écritures ouvertes, sans transfert de fichiers ni e-mail | 97 |
-| Écritures, dépôt et téléchargement de fichiers, relances et courrier autorisés | 100 |
+| Écritures ouvertes, sans transfert de fichiers ni e-mail | 101 |
+| Écritures, dépôt et téléchargement de fichiers, relances et courrier autorisés | 104 |
 
 - La ressource `dolibarr://server/info` décrit le contexte de connexion. Les modèles `customer_brief` et `payment_calendar` préparent une analyse en lecture seule.
 - Les listes utilisent généralement `limit` (1 à 100, 25 par défaut) et `offset` (à partir de 0). Les dates utilisent le format AAAA-MM-JJ. Certains nombres issus de la base sont des chaînes décimales.
 - Le serveur accepte les clés utilisateur et les jetons REST si `API_IN_TOKEN_TABLE` est actif. Pour les restrictions IP, configurer le serveur Web pour que `REMOTE_ADDR` représente l’adresse réelle du client derrière un proxy de confiance.
 - Imposer une autorisation humaine dans le client pour les suppressions, validations, mouvements, règlements et envois. Les arguments de confirmation limitent les erreurs de saisie. Ils ne constituent pas une séparation des rôles.
 - Le journal Dolibarr reçoit le nom de l’outil, l’utilisateur, l’entité et le résultat. Configurer les niveaux INFO et WARNING pour les consulter. Ne pas journaliser les clés HTTP.
+
+## Titres, validité et décision du client
+
+Pour un devis structuré, ouvrir un titre avec `sales_add_title`, ajouter les lignes commerciales puis passer l’identifiant du titre à `sales_add_subtotal`. Fermer les sous-groupes en premier. Les [exemples détaillés](docs/API-24.md) expliquent comment relire les montants sans les additionner deux fois.
+
+`proposal_create` reprend la durée définie dans Dolibarr. Une date de fin explicite est possible à la création ou avec `proposal_set_validity` sur un brouillon. Relire le devis, confirmer sa référence et son TTC pour `sales_validate`, puis conserver sa référence définitive. Attendre la réponse du client avant `proposal_close`. Une expiration seule ne constitue jamais une décision.
 
 ## Exemple de parcours
 

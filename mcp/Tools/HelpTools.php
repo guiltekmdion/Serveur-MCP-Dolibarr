@@ -50,14 +50,26 @@ final class HelpTools
         ],
         'devis' => [
             'Préparer un devis et enregistrer la réponse du client',
-            'devis propal proposition propositions commerciale offre accepter signer signe signature accepte refuser refuse transformer',
-            ['proposal_list', 'proposal_get', 'proposal_create', 'proposal_add_line', 'sales_remove_line', 'sales_validate', 'proposal_close', 'order_from_proposal'],
+            'devis propal proposition propositions commerciale offre accepter signer signe signature accepte refuser refuse refus transformer validite date expiration expire echeance prolonger motif',
+            ['proposal_list', 'proposal_get', 'proposal_create', 'proposal_set_validity', 'proposal_add_line', 'sales_remove_line', 'sales_validate', 'proposal_close', 'order_from_proposal'],
             [
                 'Dans Commercial → Propositions commerciales, choisissez Nouvelle proposition et sélectionnez le tiers.',
                 'Ajoutez les lignes, vérifiez prix HT, quantités, remises, TVA et durée de validité. Relisez le TTC avant de valider.',
-                'Après réponse du client, utilisez Accepter/Refuser. En cas d’accord, vérifiez les pièces liées avant de créer la commande.',
+                'La date limite est incluse. Corrigez la validité sur le brouillon. Une fois le devis validé, attendez la décision effective du client.',
+                'Après réponse du client, utilisez Accepter/Refuser. Saisissez le motif éventuel. Un devis expiré peut être refusé mais ne doit pas être accepté par le MCP. Vérifiez les pièces liées avant toute conversion.',
             ],
             'Classez le devis comme accepté uniquement après l’accord du client. Conservez la preuve de l’accord.',
+        ],
+        'sous-totaux' => [
+            'Organiser les lignes avec des titres et sous-totaux',
+            'titre titres sous totaux subtotal subtotals section sections regroupement niveau niveaux|devis facture commande',
+            ['proposal_get', 'order_get', 'invoice_get', 'sales_add_title', 'sales_add_subtotal'],
+            [
+                'Dans la configuration du module Sous-totaux natif, activez les titres et les sous-totaux sur le type de pièce souhaité.',
+                'Sur le brouillon, ajoutez un titre de niveau 1, puis les lignes de produit ou de service. Un sous-groupe s’ouvre au niveau suivant.',
+                'Ajoutez le sous-total du dernier titre ouvert avec son identifiant. Fermez les sous-groupes avant le groupe principal. Vérifiez ensuite les lignes et le PDF.',
+            ],
+            'Les sous-totaux HT indiquent un regroupement. Ne les additionnez pas aux lignes et ne créez pas de faux produits pour les représenter.',
         ],
         'relance' => [
             'Relancer un devis en attente',
@@ -154,11 +166,12 @@ final class HelpTools
         ],
         'commande-fournisseur' => [
             'Faire approuver une commande fournisseur',
-            'achat achats fournisseur fournisseurs approbation approuver reception approvisionnement|commande commandes',
-            ['supplier_order_list', 'supplier_get', 'supplier_order_create', 'supplier_add_line', 'supplier_validate', 'supplier_order_approve'],
+            'achat achats fournisseur fournisseurs approbation approuver reception approvisionnement refuser refus|commande commandes',
+            ['supplier_order_list', 'supplier_get', 'supplier_order_create', 'supplier_add_line', 'supplier_validate', 'supplier_order_approve', 'supplier_order_refuse'],
             [
                 'Dans Commandes fournisseurs, ouvrez un brouillon ou créez une commande. Vérifiez fournisseur, références, quantités et prix d’achat HT.',
                 'Après validation, faites approuver la commande. Si un second accord est requis, adressez-la à un autre approbateur.',
+                'Pour refuser une commande en attente, vérifiez la référence et le montant, indiquez le motif éventuel puis vérifiez le statut Refusée. Une commande déjà approuvée ne suit plus ce parcours.',
             ],
             'L’approbation par le MCP laisse la transmission au fournisseur à votre charge.',
         ],
@@ -321,7 +334,7 @@ final class HelpTools
         $words = array_unique(preg_split('/[^a-z0-9_]+/', $text, -1, PREG_SPLIT_NO_EMPTY) ?: []);
         $topics = $articles = $scores = [];
         foreach (self::TOPICS as $id => [$title, $keywords, $tools, $steps, $caution]) {
-            if (!ToolRegistry::available($tools[0])) {
+            if ($id === 'sous-totaux' ? !array_filter(array_slice($tools, 0, 3), ToolRegistry::available(...)) : !ToolRegistry::available($tools[0])) {
                 continue;
             }
             $topics[] = compact('id', 'title');

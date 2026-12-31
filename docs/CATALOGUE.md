@@ -1,6 +1,6 @@
-# Catalogue MCP 1.4.1
+# Catalogue MCP 1.5.0
 
-Schémas extraits de `tools/list` sur Dolibarr 24.0.4 avec tous les domaines de la démo, la comptabilité, les écritures, les relances et les deux options de fichiers activés. Le maximum est de 100 outils, dont 52 lectures et 48 écritures. Le catalogue réel dépend des modules, des droits et des réglages de chaque entité.
+Schémas extraits de `tools/list` sur Dolibarr 24.0.4 avec tous les domaines de la démo, la comptabilité, les écritures, les relances et les deux options de fichiers activés. Le maximum est de 104 outils, dont 52 lectures et 52 écritures. Le catalogue réel dépend des modules, des droits et des réglages de chaque entité.
 
 Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les dates suivent le format AAAA-MM-JJ. Pour les types et valeurs par défaut, consulter le schéma JSON retourné par le serveur. Voir aussi les [parcours et limites de l’API](API-24.md).
 
@@ -24,29 +24,32 @@ Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les 
 | `contact_update` | Écriture | **`id`**, `email`, `phone`, `mobile` | Modifier les coordonnées professionnelles d’un contact. |
 | `contact_delete` | Écriture | **`id`**, **`confirm_lastname`** | Supprimer un contact après confirmation de son nom de famille exact. |
 
-## Devis, commandes et factures clients (19)
+## Devis, commandes et factures clients (22)
 
 | Outil | Accès | Paramètres | Effet |
 |---|---|---|---|
-| `proposal_list` | Lecture | `thirdparty_id`, `status`, `from`, `to`, `limit`, `offset` | Lister les devis par tiers, dates incluses AAAA-MM-JJ et statut (0 brouillon, 1 validé, 2 signé, 3 refusé, 4 facturé). |
+| `proposal_list` | Lecture | `thirdparty_id`, `status`, `from`, `to`, `limit`, `offset` | Lister les devis et leurs fins de validité par tiers, dates de devis incluses AAAA-MM-JJ et statut (-1 annulé, 0 brouillon, 1 validé, 2 accepté, 3 refusé, 4 facturé). |
 | `order_list` | Lecture | `thirdparty_id`, `status`, `from`, `to`, `limit`, `offset` | Lister les commandes clients par tiers, dates incluses AAAA-MM-JJ et statut (0 brouillon, 1 validée, 2 en cours, 3 clôturée). |
 | `invoice_list` | Lecture | `thirdparty_id`, `status`, `from`, `to`, `limit`, `offset` | Lister les factures clients par tiers, dates incluses AAAA-MM-JJ et statut (0 brouillon, 1 impayée, 2 clôturée, 3 abandonnée). |
 | `invoice_totals` | Lecture | **`from`**, **`to`**, `thirdparty_id` | Total des factures clients validées ou clôturées, dates incluses AAAA-MM-JJ. Avoirs signés inclus, hors acomptes et pro forma. Ce total ne mesure pas les encaissements. |
-| `proposal_get` | Lecture | `id`, `ref` | Lire un devis client et ses lignes par id ou référence exacte. |
-| `proposal_close` | Écriture | **`id`**, **`decision`**, **`expected_ref`**, **`expected_total_ttc`** | Enregistrer la décision déjà reçue du client, accepted ou refused, sur un devis validé. Ce classement ne signe pas le devis. Confirmer la référence et le montant TTC. |
+| `proposal_get` | Lecture | `id`, `ref` | Lire un devis par id ou référence exacte, avec lignes, statut, validation et fin de validité incluse. Une date dépassée ne classe pas le devis comme refusé. |
+| `proposal_close` | Écriture | **`id`**, **`decision`**, **`expected_ref`**, **`expected_total_ttc`**, `reason` | Enregistrer une décision déjà reçue du client sur un devis validé. accepted exige un devis en cours de validité. refused reste possible après expiration. Confirmer référence et TTC. Le motif facultatif reason est ajouté à la note privée. Aucune signature électronique. |
 | `order_get` | Lecture | `id`, `ref` | Lire une commande client et ses lignes par id ou référence. remaining_to_ship exclut les quantités en brouillon d’expédition. |
 | `invoice_get` | Lecture | `id`, `ref` | Lire une facture client et ses lignes par id ou référence exacte. |
-| `proposal_create` | Écriture | **`thirdparty_id`**, `date`, `valid_days` | Créer un devis en brouillon vide pour un tiers. Date facultative AAAA-MM-JJ. Ajouter ensuite les lignes avec proposal_add_line. |
+| `proposal_create` | Écriture | **`thirdparty_id`**, `date`, `valid_days`, `valid_until` | Créer un devis brouillon vide. Date du devis et valid_until au format AAAA-MM-JJ. Indiquer soit la fin de validité incluse, soit valid_days (1 à 3650 jours), sinon utiliser la durée configurée dans Dolibarr. |
+| `proposal_set_validity` | Écriture | **`id`**, **`valid_until`**, **`expected_ref`** | Modifier la fin de validité incluse (valid_until, AAAA-MM-JJ) d’un devis brouillon uniquement. Confirmer sa référence actuelle. |
 | `order_create` | Écriture | **`thirdparty_id`**, `date` | Créer une commande client en brouillon vide. Date facultative AAAA-MM-JJ. |
 | `invoice_create` | Écriture | **`thirdparty_id`**, `date` | Créer une facture client standard en brouillon vide. Date facultative AAAA-MM-JJ. |
 | `proposal_add_line` | Écriture | **`id`**, **`description`**, **`quantity`**, `unit_price_ht`, `vat_rate`, `product_id`, `service` | Ajouter une ligne de devis brouillon, prix unitaire HT et TVA en pourcentage. Sur produit, prix HT omis avec remise client selon product_sell_price, TVA omise selon le tiers. Sinon service libre par défaut. |
 | `order_add_line` | Écriture | **`id`**, **`description`**, **`quantity`**, `unit_price_ht`, `vat_rate`, `product_id`, `service` | Ajouter une ligne à une commande client brouillon, prix unitaire HT et TVA en pourcentage. Sur produit, prix HT omis avec remise client selon product_sell_price, TVA omise selon le tiers. Sinon service libre par défaut. |
 | `invoice_add_line` | Écriture | **`id`**, **`description`**, **`quantity`**, `unit_price_ht`, `vat_rate`, `product_id`, `service` | Ajouter une ligne à une facture client brouillon, prix unitaire HT et TVA en pourcentage. Sur produit, prix HT omis avec remise client selon product_sell_price, TVA omise selon le tiers. Sinon service libre par défaut. |
 | `sales_remove_line` | Écriture | **`kind`**, **`id`**, **`line_id`** | Supprimer une ligne simple d’un brouillon client. Indiquer kind (proposal, order ou invoice), id du document et line_id à supprimer. |
+| `sales_add_title` | Écriture | **`kind`**, **`id`**, **`title`**, `level` | Ouvrir une section native en fin de brouillon client (kind proposal, order ou invoice). Niveau 1 par défaut, 2 pour un sous-groupe. Conserver line_id pour sales_add_subtotal. |
+| `sales_add_subtotal` | Écriture | **`kind`**, **`id`**, **`title_id`** | Clore le dernier titre ouvert avec son vrai sous-total Dolibarr sur brouillon proposal, order ou invoice. title_id est le line_id du titre. Relire subtotal_ht sans le rajouter au total. |
 | `order_from_proposal` | Écriture | **`proposal_id`** | Créer une commande brouillon liée à un devis déjà signé. Refuse une deuxième conversion. |
 | `invoice_from_order` | Écriture | **`order_id`**, `confirm_full_order` | Facturer la commande ENTIÈRE en brouillon. Si une expédition est validée, exiger un accord explicite via confirm_full_order. Pour les seuls articles expédiés utiliser shipment_billing_preview. |
-| `invoice_from_shipment` | Écriture | **`shipment_id`**, **`expected_ref`**, **`expected_total_ttc`** | Créer un brouillon pour cette seule expédition, après accord sur sa référence et son TTC lus avec shipment_billing_preview. Aucune validation ni facturation du reliquat. |
-| `sales_validate` | Écriture | **`kind`**, **`id`**, **`expected_ref`**, **`expected_total_ttc`** | Valider définitivement un brouillon client après accord explicite. kind vaut proposal, order ou invoice. Confirmer la référence actuelle et le montant TTC attendu. |
+| `invoice_from_shipment` | Écriture | **`shipment_id`**, **`expected_ref`**, **`expected_total_ttc`** | Créer une facture brouillon des seuls produits expédiés, sans titres ni sous-totaux de commande, après accord sur la référence et le TTC lus avec shipment_billing_preview. |
+| `sales_validate` | Écriture | **`kind`**, **`id`**, **`expected_ref`**, **`expected_total_ttc`**, `confirm_full_order` | Valider un brouillon client après accord explicite sur sa référence et son TTC. kind vaut proposal, order ou invoice. Renvoie la référence définitive. Pour un devis, la validation précède la décision du client. Si la commande est déjà expédiée, reconfirmer la facturation intégrale avec confirm_full_order. |
 
 ## Produits, services et stocks (12)
 
@@ -76,9 +79,9 @@ Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les 
 | `shipment_get` | Lecture | **`id`**, `limit`, `offset`, `with_batches`, `batch_offset` | Consulter une expédition, ses lignes, les factures liées accessibles et la règle de déstockage à la validation. Avec with_batches, inclure les lots, paginés séparément avec batch_offset. |
 | `shipment_create` | Écriture | **`order_id`**, **`warehouse_id`**, `delivery_date`, `lines` | Créer un brouillon d’expédition sur un entrepôt. Sans lines, prendre tout le reliquat hors services. Pour une sélection partielle, utiliser les line_id de order_get et les batch_id de stock_list (by_batch) pour les produits suivis. |
 | `shipment_validate` | Écriture | **`id`**, **`expected_ref`** | Valider définitivement un brouillon d’expédition après accord explicite. Confirmer la référence exacte de shipment_get. Dolibarr peut déduire le stock à la validation. Aucun envoi de courriel demandé. |
-| `shipment_billing_preview` | Lecture | **`shipment_id`** | Vérifier la facturation d’une expédition validée ou clôturée et lire les quantités expédiées, prix et totaux de Dolibarr. Aucun brouillon créé. |
+| `shipment_billing_preview` | Lecture | **`shipment_id`** | Vérifier la facturation des seuls produits du bon de livraison validé ou clôturé. Lire les quantités, prix, totaux et avertissements. Aucun brouillon créé. |
 
-## Achats, trésorerie et frais (16)
+## Achats, trésorerie et frais (17)
 
 | Outil | Accès | Paramètres | Effet |
 |---|---|---|---|
@@ -92,6 +95,7 @@ Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les 
 | `supplier_add_line` | Écriture | **`kind`**, **`id`**, **`description`**, **`quantity`**, **`unit_price_ht`**, **`vat_rate`**, `service` | Ajouter une ligne libre à un brouillon fournisseur (order ou invoice). Prix unitaire HT et taux de TVA explicites. Relire le total avec supplier_get. |
 | `supplier_validate` | Écriture | **`kind`**, **`id`**, **`expected_ref`**, **`expected_total_ttc`** | Après accord humain, valider un brouillon fournisseur (order ou invoice) au montant TTC et à la référence relus. Aucune approbation automatique. |
 | `supplier_order_approve` | Écriture | **`id`**, **`expected_ref`**, **`expected_total_ttc`**, `second_level` | Approuver une commande fournisseur validée après accord humain, sans la transmettre. second_level=true uniquement pour un second approbateur distinct si requis. |
+| `supplier_order_refuse` | Écriture | **`id`**, **`expected_ref`**, **`expected_total_ttc`**, `reason` | Refuser après accord humain une commande fournisseur validée en attente d’approbation. Confirmer sa référence et son TTC. Le motif facultatif est transmis aux déclencheurs Dolibarr. |
 | `expense_type_list` | Lecture | `limit`, `offset` | Lister les catégories de dépenses actives pour créer une note de frais. |
 | `expense_report_list` | Lecture | `from`, `to`, `id`, `limit`, `offset` | Lister uniquement mes notes de frais par date de début AAAA-MM-JJ ou id. Statut 0 brouillon, 2 en attente, 4 annulée, 5 approuvée, 6 payée, 99 refusée. |
 | `expense_report_get` | Lecture | **`id`**, `limit`, `offset` | Lire une de mes notes de frais et ses lignes. La pagination ne porte que sur les lignes. |

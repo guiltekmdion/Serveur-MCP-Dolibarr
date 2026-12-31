@@ -3,6 +3,7 @@
 namespace Dolibarr\McpServer\Tools;
 
 use Dolibarr\McpServer\Access;
+use Dolibarr\McpServer\Subtotals;
 use Mcp\Server\Capability\Attribute\McpTool;
 use Mcp\Server\Exception\ToolCallException;
 
@@ -48,6 +49,7 @@ final class ShipmentBillingTools
             || $order->fetchObjectLinked(loadalsoobjects: 0) < 0) {
             throw new ToolCallException('Commande validée non facturée en devise société requise.');
         }
+        Subtotals::check($order);
         $shipment = $this->shipment($id, $order);
         $linkedInvoices = array_map('intval', array_values($shipment->linkedObjectsIds['facture'] ?? []));
         if ($shipment->billed || $linkedInvoices !== ($draftId === null ? [] : [$draftId])) {
@@ -82,18 +84,33 @@ final class ShipmentBillingTools
         }
         $complete = true;
         $services = false;
+        $structured = false;
         foreach ($order->lines as $item) {
+            if ($item->fk_remise_except || (float) $item->localtax1_tx != 0 || (float) $item->localtax2_tx != 0
+                || (float) $item->total_localtax1 != 0 || (float) $item->total_localtax2 != 0) {
+                throw new ToolCallException('Remise globale ou taxe locale. Vérifier la commande dans Dolibarr.');
+            }
+            if (Subtotals::isNative($item)) {
+                // La quantité d’un marqueur représente son niveau, jamais un nombre d’articles à livrer.
+                if ($item->info_bits || (float) $item->remise_percent != 0 || isset($totals[$item->id])) {
+                    throw new ToolCallException('Titre ou sous-total avec remise, option ou livraison. Vérifier la commande dans Dolibarr.');
+                }
+                $structured = true;
+                continue;
+            }
             $complete = $complete && round($totals[$item->id] ?? 0, 8) === (float) $item->qty;
             $services = $services || (int) $item->product_type === 1;
-            if ((float) $item->localtax1_tx != 0 || (float) $item->localtax2_tx != 0
-                || $item->subprice < 0 || $item->qty < 0 || $item->fk_remise_except || $item->special_code
+            if (!in_array((int) $item->product_type, [0, 1], true) || $item->subprice < 0 || $item->qty < 0 || $item->special_code
                 || round($totals[$item->id] ?? 0, 8) > (float) $item->qty) {
-                throw new ToolCallException('Remise globale, ligne spéciale ou quantité excédentaire. Vérifier la commande dans Dolibarr.');
+                throw new ToolCallException('Ligne spéciale, valeur négative ou quantité excédentaire. Vérifier la commande dans Dolibarr.');
             }
             unset($totals[$item->id]);
         }
         if ($totals) {
             throw new ToolCallException('Ligne étrangère à la commande.');
+        }
+        if ($structured) {
+            $warnings[] = 'La facture reprendra uniquement les produits du bon de livraison, sans les titres ni les sous-totaux de la commande.';
         }
         if ($services) {
             $warnings[] = 'La commande contient des services hors de cette expédition. Vérifier leur facturation séparément.';
@@ -129,7 +146,10 @@ final class ShipmentBillingTools
     private function countQuantities(\Expedition $shipment, array &$totals): void
     {
         foreach ($shipment->lines as $line) {
-            if ($line->qty <= 0 || $line->product_type != 0 || (int) $line->info_bits) {
+            if ((int) $line->product_type === 9) {
+                throw new ToolCallException('Bon de livraison avec titres ou lignes spéciales. Facturer depuis Dolibarr.');
+            }
+            if ($line->qty <= 0 || $line->product_type != 0 || (int) $line->info_bits || $line->special_code) {
                 throw new ToolCallException('Seules les lignes de produits simples à quantité positive sont prises en charge.');
             }
             $key = (int) $line->origin_line_id;
@@ -150,7 +170,8 @@ final class ShipmentBillingTools
         }
         foreach ($shipment->lines as $i => $line) {
             $actual = $invoice->lines[$i];
-            if ((int) $actual->fk_product !== (int) $line->fk_product || (float) $actual->qty !== (float) $line->qty
+            if ($actual->product_type != 0 || $actual->special_code || !empty($actual->fk_remise_except)
+                || (int) $actual->fk_product !== (int) $line->fk_product || (float) $actual->qty !== (float) $line->qty
                 || (float) $actual->subprice !== (float) $line->subprice || (float) $actual->tva_tx !== (float) $line->tva_tx
                 || (float) $actual->remise_percent !== (float) $line->remise_percent) {
                 throw new ToolCallException('Les lignes de facture et d’expédition diffèrent. Vérifier dans Dolibarr.');
@@ -159,14 +180,14 @@ final class ShipmentBillingTools
     }
 
     /** Réexaminer la pièce au dernier moment, même si le brouillon a été modifié dans Dolibarr. */
-    public function checkBeforeValidation(\Facture $invoice): void
+    public function checkBeforeValidation(\Facture $invoice): bool
     {
         $id = (int) $invoice->id;
         $links = Access::rows('SELECT rowid FROM '.MAIN_DB_PREFIX."element_element WHERE "
             ."(sourcetype = 'shipping' AND targettype = 'facture' AND fk_target = ".$id.')'
             ." OR (targettype = 'shipping' AND sourcetype = 'facture' AND fk_source = ".$id.')', 2, forUpdate: true);
         if (!$links['count']) {
-            return;
+            return false;
         }
         if ($links['count'] !== 1 || $invoice->fetchObjectLinked(loadalsoobjects: 0) < 0
             || count($invoice->linkedObjectsIds['shipping'] ?? []) !== 1) {
@@ -174,10 +195,11 @@ final class ShipmentBillingTools
         }
         [$shipment, $order] = $this->source((int) current($invoice->linkedObjectsIds['shipping']), true, $id);
         $this->checkInvoice($invoice, $shipment, $order);
+        return true;
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'shipment_billing_preview', description: 'Vérifier la facturation d’une expédition validée ou clôturée et lire les quantités expédiées, prix et totaux de Dolibarr. Aucun brouillon créé.')]
+    #[McpTool(name: 'shipment_billing_preview', description: 'Vérifier la facturation des seuls produits du bon de livraison validé ou clôturé. Lire les quantités, prix, totaux et avertissements. Aucun brouillon créé.')]
     public function preview(int $shipment_id): array
     {
         [$shipment, $order, $warnings] = $this->source($shipment_id, false);
@@ -195,7 +217,7 @@ final class ShipmentBillingTools
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'invoice_from_shipment', description: 'Créer un brouillon pour cette seule expédition, après accord sur sa référence et son TTC lus avec shipment_billing_preview. Aucune validation ni facturation du reliquat.')]
+    #[McpTool(name: 'invoice_from_shipment', description: 'Créer une facture brouillon des seuls produits expédiés, sans titres ni sous-totaux de commande, après accord sur la référence et le TTC lus avec shipment_billing_preview.')]
     public function create(int $shipment_id, string $expected_ref, float $expected_total_ttc): array
     {
         global $db;

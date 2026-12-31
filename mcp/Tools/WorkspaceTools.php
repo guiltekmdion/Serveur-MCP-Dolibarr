@@ -239,7 +239,7 @@ final class WorkspaceTools
     public function preview(int $id): array
     {
         Access::check('propal', 'lire');
-        $row = Access::one("SELECT p.ref, p.fk_soc, s.email FROM ".MAIN_DB_PREFIX."propal p"
+        $row = Access::one("SELECT p.ref, p.fk_soc, p.fin_validite, s.email FROM ".MAIN_DB_PREFIX."propal p"
             ." JOIN ".MAIN_DB_PREFIX."societe s ON s.rowid = p.fk_soc"
             ." WHERE p.rowid = ".Access::id($id)." AND p.fk_statut = 1 AND p.entity IN (".getEntity('propal').")"
             .Access::scope('p.fk_soc'));
@@ -247,6 +247,9 @@ final class WorkspaceTools
             throw new ToolCallException('Vérifier le devis et l’adresse du tiers.');
         }
         Access::party((int) $row['fk_soc']);
+        if (is_string($row['fin_validite']) && substr($row['fin_validite'], 0, 10) < dol_print_date(dol_now(), '%Y-%m-%d')) {
+            throw new ToolCallException('Devis expiré. Vérifier la validité de l’offre avant de relancer le client.');
+        }
         $ref = Access::text($row['ref']);
         if (preg_match('/[\r\n]/', $ref)) {
             throw new ToolCallException('Référence invalide.');
