@@ -5,6 +5,7 @@ namespace Dolibarr\McpServer\Tools;
 use Mcp\Server\Exception\ToolCallException;
 use Mcp\Schema\Content\EmbeddedResource;
 use Dolibarr\McpServer\Access;
+use Dolibarr\McpServer\ToolRegistry;
 use Mcp\Server\Capability\Attribute\McpTool;
 
 final class WorkspaceTools
@@ -20,10 +21,10 @@ final class WorkspaceTools
             'entity' => (int) $conf->entity,
             'user_id' => (int) $user->id,
             'currency' => getDolCurrency(),
-            'read_only' => !empty($user->socid) || (bool) getDolGlobalString('MCPSERVER_READONLY', '1'),
-            'download_enabled' => empty($user->socid) && (bool) getDolGlobalString('MCPSERVER_ALLOW_DOWNLOAD'),
-            'upload_enabled' => empty($user->socid) && !getDolGlobalString('MCPSERVER_READONLY', '1') && (bool) getDolGlobalString('MCPSERVER_ALLOW_UPLOAD'),
-            'email_enabled' => empty($user->socid) && !getDolGlobalString('MCPSERVER_READONLY', '1') && (bool) getDolGlobalString('MCPSERVER_ALLOW_EMAIL') && !getDolGlobalString('MAIN_DISABLE_ALL_MAILS'),
+            'read_only' => !empty($user->socid) || Access::readOnly(),
+            'download_enabled' => ToolRegistry::available('document_download'),
+            'upload_enabled' => ToolRegistry::available('document_attach'),
+            'email_enabled' => ToolRegistry::available('proposal_reminder_send'),
         ];
     }
 

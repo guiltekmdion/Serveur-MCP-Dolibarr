@@ -1,0 +1,161 @@
+<?php
+
+/** php dev/catalog_test.php [chemin/htdocs] — SDK réel, droits et configuration simulés en mémoire. Aucune base. */
+use Dolibarr\McpServer\Access;
+use Dolibarr\McpServer\CatalogDomains;
+use Dolibarr\McpServer\ToolRegistry;
+use Mcp\Server\Server;
+use Mcp\Server\Transport\StreamableHttpTransport;
+use Nyholm\Psr7\ServerRequest;
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+require_once __DIR__.'/../vendor/autoload.php';
+if (isset($argv[1])) {
+    define('DOL_DOCUMENT_ROOT', $argv[1]);
+}
+require_once __DIR__.'/phpstan-bootstrap.php';
+if (!is_file(DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php')) {
+    throw new RuntimeException('Hors de custom/mcpserver, passer le dossier htdocs de Dolibarr en argument.');
+}
+
+final class User
+{
+    public int $id = 1;
+    public int $socid = 0;
+    public array $denied = [];
+    public function hasRight(string $module, string ...$rights): bool
+    {
+        return !in_array($module, $this->denied, true) && !in_array(implode('.', [$module, ...$rights]), $this->denied, true);
+    }
+}
+
+$user = new User();
+$conf = (object) ['entity' => 1];
+$settings = ['MCPSERVER_READONLY' => '0', 'MCPSERVER_ALLOW_EMAIL' => '1',
+    'MCPSERVER_ALLOW_UPLOAD' => '1', 'MCPSERVER_ALLOW_DOWNLOAD' => '1',
+    'SUBTOTAL_TITLE_PROPAL' => '1', 'SUBTOTAL_PROPAL' => '1'];
+
+function getDolGlobalString($key, $default = '') { return (string) ($GLOBALS['settings'][$key] ?? $default); }
+function getDolGlobalInt($key, $default = 0) { return (int) getDolGlobalString($key, $default); }
+function isModEnabled($module) { return true; }
+function dol_string_unaccent($text) { return $text; }
+function dol_syslog(...$args) {}
+
+function verify(bool $ok, string $message): void
+{
+    if (!$ok) {
+        throw new RuntimeException($message);
+    }
+}
+
+/** Réponse JSON-RPC brute hors en-têtes HTTP, protocole sans session. */
+function requestCatalog(string $method, array $params = []): string
+{
+    $builder = Server::builder()->setServerInfo('Dolibarr MCP', Access::VERSION, 'Acces MCP natif aux donnees Dolibarr')
+        ->setPaginationLimit(125);
+    (new ToolRegistry())->register($builder);
+    $headers = ['Content-Type' => 'application/json', 'Accept' => 'application/json, text/event-stream',
+        'Mcp-Method' => $method, 'MCP-Protocol-Version' => '2026-07-28'];
+    if (isset($params['name']) || isset($params['uri'])) {
+        $headers['Mcp-Name'] = $params['name'] ?? $params['uri'];
+    }
+    $params['_meta'] = ['io.modelcontextprotocol/protocolVersion' => '2026-07-28',
+        'io.modelcontextprotocol/clientCapabilities' => (object) []];
+    $body = json_encode(['jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $params], JSON_THROW_ON_ERROR);
+    $request = new ServerRequest('POST', 'http://localhost/mcp/server.php', $headers, $body);
+    $response = $builder->build()->run(new StreamableHttpTransport($request));
+    return (string) $response->getBody();
+}
+
+function catalog(string $label): array
+{
+    $json = requestCatalog('tools/list');
+    $result = json_decode($json, true, flags: JSON_THROW_ON_ERROR)['result'] ?? [];
+    verify(isset($result['tools']) && !isset($result['nextCursor']), 'Catalogue absent ou tronqué');
+    $tools = array_column($result['tools'], null, 'name');
+    printf("%s — %d outils, %d octets\n", $label, count($tools), strlen($json));
+    return $tools;
+}
+
+function rejectCall(string $name): void
+{
+    $reply = json_decode(requestCatalog('tools/call', ['name' => $name, 'arguments' => (object) []]), true, flags: JSON_THROW_ON_ERROR);
+    verify(isset($reply['error']), 'Appel non bloqué : '.$name);
+}
+
+$full = catalog('Tous les domaines');
+foreach (glob(__DIR__.'/../mcp/Tools/*Tools.php') as $path) {
+    $class = new ReflectionClass('Dolibarr\\McpServer\\Tools\\'.basename($path, '.php'));
+    foreach ($class->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
+        foreach ($method->getAttributes(Mcp\Server\Capability\Attribute\McpTool::class) as $attr) {
+            $name = $attr->newInstance()->name ?? $method->name;
+            verify(isset($full[$name]), 'Outil manquant dans le profil complet : '.$name);
+        }
+    }
+}
+verify(isset($full['sales_add_title'], $full['proposal_reminder_send'], $full['document_attach'],
+    $full['invoice_from_shipment'], $full['invoice_record_transfer']), 'Configuration de test incomplète');
+$settings['MCPSERVER_DOMAINS'] = 'all';
+verify(CatalogDomains::selected() === array_keys(CatalogDomains::LABELS), 'Sélection complète incorrecte');
+$settings['MCPSERVER_DOMAINS'] = 'crm';
+$crm = catalog('Tiers et contacts');
+verify(count($crm) === 12 && isset($crm['thirdparty_get'], $crm['contact_create'], $crm['server_info'], $crm['dolibarr_help']), 'Profil CRM incorrect');
+rejectCall('invoice_list');
+$user->denied = ['societe.creer.', 'societe.supprimer.', 'societe.contact.creer', 'societe.contact.supprimer'];
+verify(count(catalog('Tiers et contacts sans droit de modification')) === 6, 'Droits de modification ignorés');
+rejectCall('thirdparty_create');
+$user->denied = [];
+$prompts = json_decode(requestCatalog('prompts/list'), true, flags: JSON_THROW_ON_ERROR);
+verify(($prompts['result']['prompts'] ?? null) === [], 'Modèle transverse encore disponible');
+$missing = json_decode(requestCatalog('prompts/get', ['name' => 'customer_brief',
+    'arguments' => ['thirdparty_id' => '1']]), true, flags: JSON_THROW_ON_ERROR);
+verify(isset($missing['error']), 'Le modèle masqué reste accessible par son nom');
+$guide = json_decode(requestCatalog('resources/read', ['uri' => 'dolibarr://help']), true, flags: JSON_THROW_ON_ERROR);
+$articles = json_decode($guide['result']['contents'][0]['text'], true, flags: JSON_THROW_ON_ERROR)['articles'];
+verify(array_column($articles, 'id') === ['acces', 'tiers', 'contacts'], 'Aide hors domaine');
+foreach ($articles as $article) {
+    verify(!array_diff($article['tools'], array_keys($crm)), 'Outil masqué proposé dans l’aide');
+}
+$settings['MCPSERVER_DOMAINS'] = 'sales';
+foreach (['invoice_from_shipment', 'shipment_billing_preview', 'invoice_record_transfer'] as $name) {
+    verify(!ToolRegistry::available($name), 'Domaine complémentaire ignoré : '.$name);
+}
+$settings['MCPSERVER_DOMAINS'] = 'crm,sales';
+catalog('Tiers et ventes');
+foreach (['support' => 'customer_brief', 'purchases' => 'payment_calendar'] as $domain => $prompt) {
+    $settings['MCPSERVER_DOMAINS'] = 'crm,sales,'.$domain;
+    $available = json_decode(requestCatalog('prompts/list'), true, flags: JSON_THROW_ON_ERROR);
+    verify(array_column($available['result']['prompts'], 'name') === [$prompt], 'Sélection des modèles incorrecte');
+}
+$settings['MCPSERVER_DOMAINS'] = 'sales,shipping';
+verify(ToolRegistry::available('shipment_billing_preview') && !ToolRegistry::available('shipment_create'), 'Stock absent ignoré');
+$settings['MCPSERVER_DOMAINS'] = 'crm,sales,inventory,shipping';
+verify(ToolRegistry::available('shipment_validate') && ToolRegistry::available('invoice_from_shipment'), 'Domaines combinés incorrects');
+$settings['MAIN_USE_ADVANCED_PERMS'] = '1';
+$user->denied = ['propal.propal_advance.validate', 'commande.order_advance.validate', 'facture.invoice_advance.validate'];
+verify(!ToolRegistry::available('sales_validate') && ToolRegistry::available('order_create'), 'Validation avancée ignorée');
+$user->denied = [];
+$settings['MAIN_USE_ADVANCED_PERMS'] = '0';
+$settings['MCPSERVER_READONLY'] = '1';
+$readonly = catalog('Tiers, ventes, stocks et expéditions en lecture seule');
+verify(isset($readonly['shipment_billing_preview']) && !isset($readonly['sales_validate']), 'Lecture seule incomplète');
+foreach ($readonly as $tool) {
+    verify($tool['annotations']['readOnlyHint'] === true, 'Écriture dans le catalogue en lecture seule');
+}
+rejectCall('sales_validate');
+$user->denied = ['societe'];
+verify(!ToolRegistry::available('thirdparty_list'), 'Permission Dolibarr ignorée');
+$settings['MCPSERVER_DOMAINS'] = 'none';
+verify(count(catalog('Socle seul')) === 2, 'Désélection incomplète');
+$settings['MCPSERVER_DOMAINS'] = 'inconnu';
+verify(CatalogDomains::selected() === [], 'Configuration inconnue trop permissive');
+$settings['MCPSERVER_DOMAINS'] = 'all';
+$settings['MCPSERVER_READONLY'] = '0';
+$user->denied = [];
+define('MCPSERVER_OAUTH_READONLY', true);
+$oauth = catalog('Tous les domaines, OAuth en lecture seule');
+verify($oauth === array_filter($full, fn ($tool) => $tool['annotations']['readOnlyHint']), 'Périmètre OAuth incorrect');
+rejectCall('proposal_reminder_send');

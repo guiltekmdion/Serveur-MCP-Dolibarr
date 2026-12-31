@@ -5,6 +5,7 @@ parameters:
         - lib
         - admin
         - mcp
+        - oauth
     excludePaths:
         - vendor
     bootstrapFiles:

@@ -1,6 +1,6 @@
-# Catalogue MCP 1.5.0
+# Catalogue MCP 1.6.0
 
-Schémas extraits de `tools/list` sur Dolibarr 24.0.4 avec tous les domaines de la démo, la comptabilité, les écritures, les relances et les deux options de fichiers activés. Le maximum est de 104 outils, dont 52 lectures et 52 écritures. Le catalogue réel dépend des modules, des droits et des réglages de chaque entité.
+Schémas extraits de `tools/list` sur Dolibarr 24.0.4 avec tous les domaines de la démo, la comptabilité, les écritures, les relances et les deux options de fichiers activés. Le maximum est de 104 outils, dont 52 lectures et 52 écritures. Le catalogue réel dépend des modules, des droits, des [domaines choisis](../README.md#réduire-le-catalogue), des réglages de chaque entité et de la portée de l’[autorisation OAuth](OAUTH.md).
 
 Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les dates suivent le format AAAA-MM-JJ. Pour les types et valeurs par défaut, consulter le schéma JSON retourné par le serveur. Voir aussi les [parcours et limites de l’API](API-24.md).
 

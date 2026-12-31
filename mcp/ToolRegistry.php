@@ -10,7 +10,6 @@ use Mcp\Server\Capability\Registry\ElementReference;
 use Mcp\Server\Capability\Registry\ReferenceHandler;
 use Mcp\Server\Capability\Registry\ReferenceHandlerInterface;
 use Mcp\Server\Capability\Registry\ToolReference;
-use Symfony\Component\Finder\Finder;
 
 /** Catalogue reconstruit après authentification, y compris pour les sessions existantes. */
 final class ToolRegistry implements ReferenceHandlerInterface
@@ -33,7 +32,7 @@ final class ToolRegistry implements ReferenceHandlerInterface
     public static function available(string $name): bool
     {
         global $user;
-        if (!in_array($name, self::READS, true) && getDolGlobalString('MCPSERVER_READONLY', '1')) {
+        if (!CatalogDomains::allows($name) || (!in_array($name, self::READS, true) && Access::readOnly())) {
             return false;
         }
         if ($name === 'server_info') {
@@ -74,7 +73,7 @@ final class ToolRegistry implements ReferenceHandlerInterface
                 && Access::can('banque', 'lire') && Access::can('banque', 'modifier');
         }
         if ($name === 'supplier_order_approve' || $name === 'supplier_order_refuse') {
-            return Access::can('fournisseur', 'commande', 'lire') && Access::can('fournisseur', 'commande', 'approuver');
+            return Access::can('societe', 'lire') && Access::can('fournisseur', 'commande', 'lire') && Access::can('fournisseur', 'commande', 'approuver');
         }
         if ($name === 'sales_add_title' || $name === 'sales_add_subtotal') {
             return Subtotals::available($name === 'sales_add_title');
@@ -87,7 +86,14 @@ final class ToolRegistry implements ReferenceHandlerInterface
         if ($name === 'proposal_set_validity') {
             return Access::can('propal', 'lire') && Access::can('propal', 'creer') && Access::can('societe', 'lire');
         }
+        if (!in_array($name, self::READS, true) && !self::canModify($name)) {
+            return false;
+        }
         $family = explode('_', $name, 2)[0];
+        if (in_array($family, ['proposal', 'order', 'invoice', 'supplier', 'shipment', 'contract', 'document', 'sales'], true)
+            && !Access::can('societe', 'lire')) {
+            return false;
+        }
         return match ($family) {
             'user' => Access::can('user', 'user', 'lire'),
             'thirdparty' => Access::can('societe', 'lire'),
@@ -118,6 +124,64 @@ final class ToolRegistry implements ReferenceHandlerInterface
         };
     }
 
+    /** Filtre les droits d’écriture déjà connus sans ouvrir la pièce. Les contrôles métier restent obligatoires. */
+    private static function canModify(string $name): bool
+    {
+        $advanced = (bool) getDolGlobalString('MAIN_USE_ADVANCED_PERMS');
+        return match ($name) {
+            'thirdparty_create', 'thirdparty_update' => Access::can('societe', 'creer'),
+            'thirdparty_delete' => Access::can('societe', 'supprimer'),
+            'contact_create', 'contact_update' => Access::can('societe', 'contact', 'creer'),
+            'contact_delete' => Access::can('societe', 'contact', 'supprimer'),
+            'proposal_create', 'proposal_add_line' => Access::can('propal', 'creer'),
+            'proposal_reminder_send' => Access::can('propal', 'creer') && (!$advanced || Access::can('propal', 'propal_advance', 'send')),
+            'order_create', 'order_add_line' => Access::can('commande', 'creer'),
+            'order_from_proposal' => Access::can('commande', 'creer') && Access::can('propal', 'lire'),
+            'invoice_create', 'invoice_add_line' => Access::can('facture', 'creer'),
+            'invoice_from_order' => Access::can('facture', 'creer') && Access::can('commande', 'lire'),
+            'sales_validate', 'sales_remove_line', 'document_build', 'document_attach' => self::canModifySale($name === 'sales_validate' && $advanced),
+            'supplier_order_create' => Access::can('fournisseur', 'commande', 'creer'),
+            'supplier_invoice_create' => Access::can('fournisseur', 'facture', 'creer'),
+            'supplier_add_line', 'supplier_validate' => self::canModifyPurchase($name === 'supplier_validate' && $advanced),
+            'shipment_create' => Access::can('expedition', 'creer') && Access::can('commande', 'lire')
+                && Access::can('stock', 'lire') && Access::can('product', 'lire'),
+            'product_create', 'product_update_price' => Access::can('product', 'creer') || Access::can('service', 'creer'),
+            'product_delete' => Access::can('product', 'supprimer') || Access::can('service', 'supprimer'),
+            'warehouse_create' => Access::can('stock', 'creer'),
+            'stock_movement_create' => Access::can('stock', 'mouvement', 'creer'),
+            'contract_create' => Access::can('contrat', 'creer'),
+            'expense_report_create', 'expense_report_add_line' => Access::can('expensereport', 'creer'),
+            'project_create', 'project_update', 'project_status', 'project_assign', 'task_create', 'task_progress' => Access::can('projet', 'creer'),
+            'task_log_time' => Access::can('projet', 'time'),
+            'ticket_create', 'ticket_priority' => Access::can('ticket', 'write')
+                && ($name !== 'ticket_priority' || !$advanced || Access::can('ticket', 'manage_advance')),
+            'intervention_create' => Access::can('ficheinter', 'creer'),
+            'agenda_create' => Access::can('agenda', 'myactions', 'create'),
+            default => false,
+        };
+    }
+
+    private static function canModifySale(bool $validate): bool
+    {
+        foreach (['propal' => 'propal_advance', 'commande' => 'order_advance', 'facture' => 'invoice_advance'] as $module => $right) {
+            if (Access::can($module, 'lire') && ($validate ? Access::can($module, $right, 'validate') : Access::can($module, 'creer'))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static function canModifyPurchase(bool $validate): bool
+    {
+        foreach (['commande' => 'supplier_order_advance', 'facture' => 'supplier_invoice_advance'] as $type => $right) {
+            if (Access::can('fournisseur', $type, 'lire') && ($validate ? Access::can('fournisseur', $right, 'validate')
+                : Access::can('fournisseur', $type, 'creer'))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public function register(Builder $builder): void
     {
         $builder->setReferenceHandler($this);
@@ -127,15 +191,18 @@ final class ToolRegistry implements ReferenceHandlerInterface
             $builder->addResource([Tools\HelpTools::class, 'guide'], 'dolibarr://help',
                 name: 'dolibarr_guide', description: 'Guide pratique de Dolibarr pour les domaines accessibles.', mimeType: 'application/json');
         }
-        if (Access::can('societe', 'lire')) {
+        if (CatalogDomains::allows('customer_brief') && Access::can('societe', 'lire')) {
             $builder->addPrompt([Workflows::class, 'customer'], name: 'customer_brief', description: 'Préparer un rendez-vous client par identifiant de tiers.');
         }
-        if (Access::can('facture', 'lire') && Access::can('societe', 'lire')) {
+        if (CatalogDomains::allows('payment_calendar') && Access::can('facture', 'lire') && Access::can('societe', 'lire')) {
             $builder->addPrompt([Workflows::class, 'cash'], name: 'payment_calendar', description: 'Analyser les échéances entre deux dates AAAA-MM-JJ.');
         }
-        $files = (new Finder())->files()->in(__DIR__.'/Tools')->depth(0)->name('*Tools.php')->sortByName();
+        $files = glob(__DIR__.'/Tools/*Tools.php');
+        if (!$files) {
+            throw new \LogicException('Outils MCP absents.');
+        }
         foreach ($files as $file) {
-            $class = __NAMESPACE__.'\\Tools\\'.$file->getBasename('.php');
+            $class = __NAMESPACE__.'\\Tools\\'.basename($file, '.php');
             if (!class_exists($class)) {
                 throw new \LogicException('Classe d’outils absente.');
             }
@@ -161,6 +228,9 @@ final class ToolRegistry implements ReferenceHandlerInterface
         global $user, $conf;
         $ok = false;
         try {
+            if ($reference instanceof ToolReference && !self::available($reference->tool->name)) {
+                throw new ToolCallException('Outil indisponible pour cette entité ou cet utilisateur.');
+            }
             // Un paramètre de livraison partielle mal orthographié ne doit jamais déclencher une livraison complète.
             if ($reference instanceof ToolReference && array_diff_key($arguments, ['_request' => true, '_session' => true], (array) ($reference->tool->inputSchema['properties'] ?? []))) {
                 throw new ToolCallException('Argument inconnu. Vérifier les paramètres avec tools/list.');
