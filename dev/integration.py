@@ -72,7 +72,23 @@ def smoke():
     assert (names == reads) == info["read_only"]
     if not info["read_only"]:
         assert {"supplier_validate", "invoice_record_transfer", "shipment_create"} <= names - reads
-    uri = rpc("resources/list")["resources"][0]["uri"]
+    uris = {r["uri"] for r in rpc("resources/list")["resources"]}
+    uri = "dolibarr://server/info"
+    assert {uri, "dolibarr://help"} == uris
+    assert "dolibarr_help" in reads
+    summary = call("dolibarr_help")
+    assert summary["mode"] == "summary" and not summary["articles"]
+    guide = json.loads(rpc("resources/read", uri="dolibarr://help")["contents"][0]["text"])
+    assert guide["mode"] == "guide"
+    assert {t["id"] for t in summary["topics"]} == {a["id"] for a in guide["articles"]}
+    assert all(a["steps"] and set(a["tools"]) <= names for a in guide["articles"])
+    for query, topic in [("Comment facturer une expédition partielle ?", "facturation-expedition"),
+                         ("Comment facturer uniquement les trois articles que je viens d’expédier ?", "facturation-expedition"),
+                         ("Comment régler partiellement ma facture ?", "paiement-partiel"),
+                         ("shipment_billing_preview", "facturation-expedition"), ("devis", "devis")]:
+        result = call("dolibarr_help", query=query)
+        assert result["mode"] == "results" and result["articles"][0]["id"] == topic, (query, result)
+    assert call("dolibarr_help", query="xyzzy")["mode"] == "summary"
     context = json.loads(rpc("resources/read", uri=uri)["contents"][0]["text"])
     assert context == info
     prompts = {p["name"] for p in rpc("prompts/list")["prompts"]}
@@ -85,7 +101,7 @@ def smoke():
     call("thirdparty_list", offset=-1, reject=True)
     call("thirdparty_list", limit=101, reject=True)
     call("thirdparty_list", limit=1)
-    print(f"{len(names)} outils, deux prompts et une ressource vérifiés.")
+    print(f"{len(names)} outils, deux prompts et deux ressources vérifiés.")
     return info
 
 

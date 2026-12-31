@@ -17,6 +17,7 @@ final class ToolRegistry implements ReferenceHandlerInterface
 {
     /** Seules ces opérations sont exposées en lecture seule. Tout ajout est une écriture par défaut. */
     private const READS = [
+        'dolibarr_help', 'shipment_billing_preview',
         'product_sell_price', 'supplier_get', 'document_download', 'accounting_entry_list',
         'server_info', 'user_list', 'thirdparty_list', 'thirdparty_get', 'contact_list', 'contact_get',
         'product_list', 'product_get', 'warehouse_list', 'warehouse_get', 'stock_list', 'stock_movement_list',
@@ -29,9 +30,12 @@ final class ToolRegistry implements ReferenceHandlerInterface
     ];
 
     /** Filtrer les domaines indisponibles. L’autorisation fine dépend ensuite des paramètres et de la pièce. */
-    private function visible(string $name): bool
+    public static function available(string $name): bool
     {
         global $user;
+        if (!in_array($name, self::READS, true) && getDolGlobalString('MCPSERVER_READONLY', '1')) {
+            return false;
+        }
         if ($name === 'server_info') {
             return true;
         }
@@ -45,6 +49,25 @@ final class ToolRegistry implements ReferenceHandlerInterface
         }
         if ($name === 'proposal_reminder_send' && (!getDolGlobalString('MCPSERVER_ALLOW_EMAIL') || getDolGlobalString('MAIN_DISABLE_ALL_MAILS'))) {
             return false;
+        }
+        if ($name === 'dolibarr_help') {
+            return true;
+        }
+        if ($name === 'shipment_billing_preview' || $name === 'invoice_from_shipment') {
+            return getDolGlobalString('WORKFLOW_BILL_ON_SHIPMENT') !== '0'
+                && Access::can('expedition', 'lire') && Access::can('commande', 'lire')
+                && Access::can('societe', 'lire') && Access::can('facture', 'lire')
+                && ($name === 'shipment_billing_preview' || Access::can('facture', 'creer'));
+        }
+        if ($name === 'invoice_from_order' && getDolGlobalInt('WORKFLOW_DISABLE_CREATE_INVOICE_FROM_ORDER')) {
+            return false;
+        }
+        if ($name === 'shipment_validate') {
+            return Access::can('expedition', 'lire') && Access::can('commande', 'lire')
+                && Access::can('societe', 'lire') && Access::can('stock', 'lire') && Access::can('product', 'lire')
+                && (!getDolGlobalString('STOCK_CALCULATE_ON_SHIPMENT') || Access::can('stock', 'mouvement', 'creer'))
+                && (getDolGlobalString('MAIN_USE_ADVANCED_PERMS')
+                    ? Access::can('expedition', 'shipping_advance', 'validate') : Access::can('expedition', 'creer'));
         }
         if ($name === 'invoice_record_transfer') {
             return Access::can('facture', 'lire') && Access::can('facture', 'paiement')
@@ -89,6 +112,10 @@ final class ToolRegistry implements ReferenceHandlerInterface
         $builder->setReferenceHandler($this);
         $builder->addResource([Tools\WorkspaceTools::class, 'info'], 'dolibarr://server/info',
             name: 'dolibarr_context', description: 'Version, entité et politique du serveur courant.', mimeType: 'application/json');
+        if (self::available('dolibarr_help')) {
+            $builder->addResource([Tools\HelpTools::class, 'guide'], 'dolibarr://help',
+                name: 'dolibarr_guide', description: 'Guide pratique de Dolibarr pour les domaines accessibles.', mimeType: 'application/json');
+        }
         if (Access::can('societe', 'lire')) {
             $builder->addPrompt([Workflows::class, 'customer'], name: 'customer_brief', description: 'Préparer un rendez-vous client par identifiant de tiers.');
         }
@@ -106,10 +133,7 @@ final class ToolRegistry implements ReferenceHandlerInterface
                     $tool = $attr->newInstance();
                     $name = $tool->name ?? $method->name;
                     $read = in_array($name, self::READS, true);
-                    if (!$read && getDolGlobalString('MCPSERVER_READONLY', '1')) {
-                        continue;
-                    }
-                    if (!$this->visible($name)) {
+                    if (!self::available($name)) {
                         continue;
                     }
                     $builder->addTool([$class, $method->name], name: $name, description: $tool->description,

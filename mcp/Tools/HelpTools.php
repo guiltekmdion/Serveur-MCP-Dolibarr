@@ -1,0 +1,355 @@
+<?php
+
+namespace Dolibarr\McpServer\Tools;
+
+use Dolibarr\McpServer\ToolRegistry;
+use Mcp\Server\Capability\Attribute\McpTool;
+
+/**
+ * @phpstan-type Article array{id:string,title:string,steps:list<string>,caution:string,tools:list<string>}
+ * @phpstan-type HelpResult array{mode:string,hint:string,topics:list<array{id:string,title:string}>,articles:list<Article>}
+ */
+final class HelpTools
+{
+    /**
+     * Titre, mots-clés, outils (le premier donne accès à la fiche), étapes dans Dolibarr, précaution.
+     * Les mots après | précisent le contexte mais pèsent moins que le sujet principal.
+     * @var array<string,array{string,string,non-empty-list<string>,list<string>,string}>
+     */
+    private const TOPICS = [
+        'acces' => [
+            'Vérifier mon compte et retrouver un menu manquant',
+            'acces compte utilisateur utilisateurs droits permission permissions module modules inactif inactifs desactive absent introuvable bloque connexion cle api entite lecture seule mcp menu identifiant passe',
+            ['server_info', 'user_list', 'dolibarr_help'],
+            [
+                'Ouvrez votre profil en haut à droite. Vérifiez le compte et l’entité utilisés par votre assistant.',
+                'Pour un menu absent, demandez à l’administrateur de vérifier Accueil → Configuration → Modules/Applications, puis les permissions de votre compte dans Utilisateurs et groupes.',
+                'Si le menu existe mais que l’action manque dans l’assistant, vérifiez la lecture seule et les options du module Serveur MCP. Reconnectez ensuite le client MCP.',
+            ],
+            'Les droits sont aussi vérifiés sur chaque dossier. Ne copiez jamais votre clé API dans une question.',
+        ],
+        'tiers' => [
+            'Retrouver ou créer un client, un prospect ou un fournisseur',
+            'tiers client clients prospect prospects societe siren adresse doublon',
+            ['thirdparty_list', 'thirdparty_get', 'thirdparty_create', 'thirdparty_update', 'thirdparty_delete'],
+            [
+                'Dans Tiers, cherchez le nom ou le SIREN et vérifiez l’adresse de facturation.',
+                'Si la société est absente, choisissez Nouveau tiers et cochez ses rôles. Une même société peut être cliente et fournisseur.',
+            ],
+            'Une recherche vide peut aussi venir du périmètre commercial de votre compte.',
+        ],
+        'contacts' => [
+            'Rattacher un interlocuteur à une société',
+            'contact contacts interlocuteur personne coordonnees telephone email',
+            ['contact_list', 'contact_get', 'contact_create', 'contact_update', 'contact_delete'],
+            [
+                'Ouvrez le tiers et consultez ses contacts et adresses avant d’ajouter une personne.',
+                'Renseignez le nom et les coordonnées professionnelles. Sur la pièce concernée, affectez ensuite le contact au rôle voulu.',
+            ],
+            'Vérifiez le destinataire sur la pièce avant tout envoi.',
+        ],
+        'devis' => [
+            'Préparer un devis et enregistrer la réponse du client',
+            'devis propal proposition propositions commerciale offre accepter signer signe signature accepte refuser refuse transformer',
+            ['proposal_list', 'proposal_get', 'proposal_create', 'proposal_add_line', 'sales_remove_line', 'sales_validate', 'proposal_close', 'order_from_proposal'],
+            [
+                'Dans Commercial → Propositions commerciales, choisissez Nouvelle proposition et sélectionnez le tiers.',
+                'Ajoutez les lignes, vérifiez prix HT, quantités, remises, TVA et durée de validité. Relisez le TTC avant de valider.',
+                'Après réponse du client, utilisez Accepter/Refuser. En cas d’accord, vérifiez les pièces liées avant de créer la commande.',
+            ],
+            'Classez le devis comme accepté uniquement après l’accord du client. Conservez la preuve de l’accord.',
+        ],
+        'relance' => [
+            'Relancer un devis en attente',
+            'relancer relance relances rappel email courriel mail envoyer destinataire|devis',
+            ['proposal_reminder_preview', 'proposal_reminder_send'],
+            [
+                'Ouvrez la proposition validée. Consultez les échanges pour vérifier que le client n’a pas déjà répondu.',
+                'Relisez le message et l’adresse du destinataire avant de confirmer l’envoi.',
+            ],
+            'Si la confirmation manque, consultez l’historique avant de renvoyer le message.',
+        ],
+        'commande' => [
+            'Préparer une commande client',
+            'commande commandes vente ventes commander convertir transformation|client clients',
+            ['order_list', 'order_get', 'order_from_proposal', 'order_create', 'order_add_line', 'sales_remove_line', 'sales_validate'],
+            [
+                'Depuis le devis accepté, choisissez Créer Commande. Pour une vente directe, passez par Commercial → Commandes clients → Nouvelle commande.',
+                'Vérifiez le client, la date de livraison, les quantités et le TTC. Validez puis consultez les expéditions liées.',
+            ],
+            'Une commande validée ne prouve ni la livraison ni le règlement.',
+        ],
+        'produits' => [
+            'Vérifier le tarif d’un produit ou d’un service',
+            'produit produits article articles service services catalogue prix tarif tarifs remise remises quantite',
+            ['product_list', 'product_get', 'product_sell_price', 'product_create', 'product_update_price', 'product_delete'],
+            [
+                'Dans Produits ou Services, ouvrez la référence et consultez les prix de vente, le taux de TVA et les seuils de quantité.',
+                'Comparez le prix obtenu pour le client et la quantité voulue avec la ligne du devis.',
+            ],
+            'Vérifiez le niveau de prix du client avant de modifier le tarif du catalogue.',
+        ],
+        'stock' => [
+            'Contrôler le stock par entrepôt et par lot',
+            'stock stocks entrepot entrepots lot lots serie inventaire mouvement mouvements correction ajuster corriger peremption',
+            ['stock_list', 'warehouse_list', 'warehouse_get', 'warehouse_create', 'stock_movement_list', 'stock_movement_create'],
+            [
+                'Sur la fiche produit, ouvrez le stock et repérez l’entrepôt, le lot et sa date de péremption.',
+                'Comparez le comptage physique aux mouvements et aux expéditions en attente. En cas d’écart confirmé, saisissez une correction motivée.',
+            ],
+            'Pour passer de 8 à 6 unités, corrigez de −2. Vérifiez qu’un mouvement automatique n’est pas déjà prévu.',
+        ],
+        'facture' => [
+            'Établir et contrôler une facture client',
+            'facture factures facturer facturation echeance impayee impayees chiffre affaires ca tva|client clients',
+            ['invoice_list', 'invoice_get', 'invoice_totals', 'invoice_create', 'invoice_add_line', 'invoice_from_order', 'sales_remove_line', 'sales_validate'],
+            [
+                'Pour facturer la commande complète, ouvrez-la et vérifiez les pièces liées. Pour une vente directe, ouvrez Facturation → Factures clients → Nouvelle facture.',
+                'Vérifiez les lignes, les taux de TVA, le TTC et l’échéance. Après accord, validez puis relisez la référence définitive.',
+            ],
+            'Le total facturé diffère des encaissements. Consultez le reste à payer sur chaque facture.',
+        ],
+        'expedition' => [
+            'Préparer et valider une expédition partielle',
+            'expedition expeditions expedier livrer livraison livraisons colis reliquat expedie transporter|partielle partielles partiellement',
+            ['shipment_list', 'shipment_get', 'order_get', 'stock_list', 'shipment_create', 'shipment_validate'],
+            [
+                'Sur la commande validée, consultez les expéditions déjà créées, y compris les brouillons, puis choisissez Créer expédition.',
+                'Choisissez l’entrepôt et les lots. Pour livrer 3 articles sur 10, indiquez 3 sur la ligne visée et écartez les autres lignes.',
+                'Relisez la référence, les quantités et les lots du brouillon avant de valider. Vérifiez ensuite le stock et le reliquat de la commande.',
+            ],
+            'Avec le MCP, omettre les lignes prépare tout le reliquat hors services. La validation peut déclencher une sortie de stock.',
+        ],
+        'facturation-expedition' => [
+            'Facturer uniquement les quantités expédiées',
+            'facturer facturation facture expedie expedies livree livrees livres bl|expedier expedition expeditions livraison livraisons partielle partielles partiellement',
+            ['shipment_billing_preview', 'shipment_get', 'shipment_validate', 'invoice_from_shipment', 'invoice_get'],
+            [
+                'Dans Expéditions, ouvrez le bon validé ou clôturé. Vérifiez le client, la commande d’origine et les factures déjà liées.',
+                'Comparez les lignes du bon et l’aperçu de facturation. Pour 3 articles livrés sur 10, le brouillon doit en compter 3.',
+                'Depuis cette expédition, choisissez Créer Facture. Avec le MCP, confirmez la référence du bon et le TTC de l’aperçu. Vérifiez le nouveau brouillon avant validation.',
+            ],
+            'Partir de la commande risque de facturer les 7 articles restants. Si un brouillon est déjà lié à ce bon, ouvrez-le. En fin de commande, vérifiez les services non expédiés et les arrondis de TVA par facture.',
+        ],
+        'paiement-partiel' => [
+            'Enregistrer un paiement partiel déjà reçu',
+            'paiement paiements payer paye reglement reglements regler virement virements encaisser encaissement partiel partiellement solde reste|facture',
+            ['invoice_get', 'bank_account_list', 'invoice_record_transfer'],
+            [
+                'Sur la facture client validée, comparez les règlements existants avec le relevé bancaire et vérifiez le reste à payer.',
+                'Choisissez Saisir règlement. Indiquez la date, le compte, la référence et le montant réellement reçu. Pour 40 € reçus sur 100 €, saisissez 40 €.',
+                'Après enregistrement, vérifiez que 60 € restent dus sur la même facture.',
+            ],
+            'Une livraison partielle détermine ce qui est facturé. Un paiement partiel réduit le solde. Pour un virement partiel via MCP, précisez le montant car il vaut tout le solde par défaut.',
+        ],
+        'documents' => [
+            'Générer, retrouver ou joindre un PDF de vente',
+            'document documents fichier fichiers joint jointe joindre attacher pdf telecharger generer imprimer|devis commande facture',
+            ['document_list', 'document_build', 'document_download', 'document_attach'],
+            [
+                'Ouvrez le devis, la commande ou la facture. Vérifiez sa référence puis consultez les fichiers joints.',
+                'Pour générer le document, choisissez le modèle dans le bloc des documents. Pour joindre un justificatif, utilisez l’onglet Fichiers joints.',
+            ],
+            'Le MCP ne remplace pas un PDF existant. Téléchargement et dépôt sont soumis à des autorisations distinctes.',
+        ],
+        'commande-fournisseur' => [
+            'Faire approuver une commande fournisseur',
+            'achat achats fournisseur fournisseurs approbation approuver reception approvisionnement|commande commandes',
+            ['supplier_order_list', 'supplier_get', 'supplier_order_create', 'supplier_add_line', 'supplier_validate', 'supplier_order_approve'],
+            [
+                'Dans Commandes fournisseurs, ouvrez un brouillon ou créez une commande. Vérifiez fournisseur, références, quantités et prix d’achat HT.',
+                'Après validation, faites approuver la commande. Si un second accord est requis, adressez-la à un autre approbateur.',
+            ],
+            'L’approbation par le MCP laisse la transmission au fournisseur à votre charge.',
+        ],
+        'facture-fournisseur' => [
+            'Saisir une facture fournisseur',
+            'fournisseur fournisseurs achat achats dette echeances|facture factures',
+            ['supplier_invoice_list', 'supplier_get', 'supplier_invoice_create', 'supplier_add_line', 'supplier_validate'],
+            [
+                'Dans Factures fournisseurs, recherchez le numéro indiqué par le fournisseur pour écarter un doublon.',
+                'Saisissez la référence, la date, l’échéance et les montants HT par taux de TVA. Comparez le TTC au document reçu avant validation.',
+            ],
+            'Pour préparer un règlement, consultez le solde de la facture. Un paiement antérieur peut déjà avoir réduit le montant dû.',
+        ],
+        'frais' => [
+            'Compléter une note de frais',
+            'frais note notes depense depenses deplacement justificatif remboursement kilometrique repas',
+            ['expense_report_list', 'expense_report_get', 'expense_type_list', 'expense_report_create', 'expense_report_add_line'],
+            [
+                'Dans Notes de frais, ouvrez votre brouillon ou créez une note couvrant les dates des dépenses.',
+                'Ajoutez chaque dépense avec sa date, sa catégorie, son montant TTC et son taux de TVA. Joignez les justificatifs dans Dolibarr, puis soumettez la note.',
+            ],
+            'Le MCP prépare vos propres brouillons. La soumission et l’approbation se font dans Dolibarr.',
+        ],
+        'projet' => [
+            'Ouvrir un projet et saisir du temps',
+            'projet projets tache taches temps heure heures affectation affecter avancement collaborateur',
+            ['project_list', 'project_get', 'project_create', 'project_update', 'project_assign', 'project_status', 'task_list', 'task_create', 'task_progress', 'task_log_time'],
+            [
+                'Dans Projets, ouvrez la fiche et vérifiez les intervenants. Validez le brouillon pour ouvrir le projet.',
+                'Dans Tâches, créez ou sélectionnez une tâche affectée à votre compte. Ouvrez Temps consommé, indiquez la date et la durée, puis enregistrez.',
+            ],
+            'Affecter un contributeur donne accès au projet privé. Dans le MCP, le temps se saisit en minutes et les durées des listes sont en secondes.',
+        ],
+        'banque' => [
+            'Retrouver le solde d’un compte bancaire',
+            'banque banques bancaire bancaires solde tresorerie rapprochement releve|compte comptes',
+            ['bank_account_list'],
+            [
+                'Dans Banques/Caisses, ouvrez le compte à partir de sa référence et vérifiez la devise.',
+                'Comparez les opérations enregistrées au relevé de la banque à la même date. Repérez les opérations à rapprocher.',
+            ],
+            'Le solde consulté provient de Dolibarr. Le MCP ne consulte pas votre banque en ligne.',
+        ],
+        'comptabilite' => [
+            'Retrouver une écriture dans le grand livre',
+            'comptabilite compta comptable ecriture ecritures grand livre journal journaux debit credit',
+            ['accounting_entry_list'],
+            [
+                'Dans Comptabilité, ouvrez le grand livre et sélectionnez la période et le compte.',
+                'Filtrez par journal ou pièce et rapprochez le débit et le crédit du justificatif.',
+            ],
+            'Si une facture manque, vérifiez sa validation et son transfert en comptabilité.',
+        ],
+        'contrats' => [
+            'Suivre un contrat de services',
+            'contrat contrats maintenance renouvellement validite',
+            ['contract_list', 'contract_get', 'contract_create'],
+            [
+                'Dans Contrats, recherchez le tiers et ouvrez la fiche. Vérifiez les responsables de la signature et du suivi.',
+                'Contrôlez sur chaque ligne de service ses dates et son état. Après validation du contrat, activez les services concernés.',
+            ],
+            'Un contrat en brouillon ne déclenche pas la mise en service.',
+        ],
+        'tickets' => [
+            'Traiter une demande d’assistance',
+            'ticket tickets assistance support incident priorite urgence panne',
+            ['ticket_list', 'ticket_get', 'ticket_create', 'ticket_priority'],
+            [
+                'Dans Tickets, cherchez les demandes ouvertes du client avant de créer un ticket.',
+                'Décrivez le problème, son impact et les vérifications déjà faites. Ajustez la priorité et contrôlez le destinataire de toute réponse.',
+            ],
+            'Évitez de joindre des mots de passe ou des clés d’accès au ticket.',
+        ],
+        'interventions' => [
+            'Consigner une intervention',
+            'intervention interventions depannage duree',
+            ['intervention_list', 'intervention_get', 'intervention_create'],
+            [
+                'Dans Interventions, ouvrez la fiche du client ou créez une fiche pour la prestation.',
+                'Décrivez chaque opération avec son heure de début et sa durée. Relisez la fiche avant validation.',
+            ],
+            'La création du brouillon par le MCP ne réserve aucun créneau dans l’agenda.',
+        ],
+        'agenda' => [
+            'Planifier un rendez-vous',
+            'agenda calendrier rdv rendez evenement evenements reunion planifier',
+            ['agenda_list', 'agenda_get', 'agenda_create'],
+            [
+                'Ouvrez Agenda, vérifiez vos disponibilités puis créez un événement.',
+                'Choisissez le tiers, la date, l’heure locale et le lieu. Vérifiez les participants avant de partager le rendez-vous.',
+            ],
+            'Contrôlez les invitations séparément après la création.',
+        ],
+        'conges' => [
+            'Suivre une demande de congé',
+            'conge conges absence absences vacances',
+            ['holiday_list'],
+            [
+                'Dans Congés, ouvrez vos demandes et filtrez sur les dates recherchées.',
+                'Ouvrez la demande pour contrôler les demi-journées et la décision du responsable.',
+            ],
+            'Une demande en attente reste à approuver.',
+        ],
+        'adherents' => [
+            'Vérifier la validité d’une adhésion',
+            'adherent adherents membre membres adhesion',
+            ['member_list', 'member_get', 'subscription_list'],
+            [
+                'Dans Adhérents, recherchez la personne par son nom ou sa référence.',
+                'Comparez son statut et sa date de fin de validité avec la dernière période couverte.',
+            ],
+            'La consultation des cotisations dépend d’une permission spécifique.',
+        ],
+        'cotisations' => [
+            'Contrôler une cotisation',
+            'cotisation cotisations',
+            ['subscription_list'],
+            [
+                'Depuis la fiche de l’adhérent, ouvrez les cotisations et vérifiez la période couverte par le dernier versement.',
+            ],
+            'Vérifiez les dates avant d’enregistrer un renouvellement.',
+        ],
+        'categories' => [
+            'Retrouver une catégorie',
+            'categorie categories etiquette etiquettes classement tag tags',
+            ['category_list'],
+            [
+                'Ouvrez les catégories du domaine concerné et remontez la hiérarchie depuis la sous-catégorie.',
+            ],
+            'Une catégorie de produits peut porter le même nom qu’une catégorie de clients.',
+        ],
+        'devises' => [
+            'Vérifier un taux de change',
+            'devise devises change monnaie multidevise',
+            ['currency_list'],
+            [
+                'Dans la configuration du module Multidevise, repérez le code de devise, le taux et sa date. Comparez-les à la pièce concernée.',
+            ],
+            'Le dernier taux enregistré peut différer du taux conservé sur une ancienne facture.',
+        ],
+    ];
+
+    /** @return HelpResult */
+    #[McpTool(name: 'dolibarr_help', description: 'Consulter l’aide locale en français. Saisir un thème, une question simple ou un nom d’outil. Sans recherche, afficher le sommaire accessible.')]
+    public function help(string $query = ''): array
+    {
+        return $this->lookup($query);
+    }
+
+    /** @return HelpResult */
+    public function guide(): array
+    {
+        return $this->lookup(null);
+    }
+
+    /** @return HelpResult */
+    private function lookup(?string $query): array
+    {
+        $text = strtolower(dol_string_unaccent(trim(substr($query ?? '', 0, 512))));
+        $words = array_unique(preg_split('/[^a-z0-9_]+/', $text, -1, PREG_SPLIT_NO_EMPTY) ?: []);
+        $topics = $articles = $scores = [];
+        foreach (self::TOPICS as $id => [$title, $keywords, $tools, $steps, $caution]) {
+            if (!ToolRegistry::available($tools[0])) {
+                continue;
+            }
+            $topics[] = compact('id', 'title');
+            $tools = array_values(array_filter($tools, ToolRegistry::available(...)));
+            if ($query !== null) {
+                [$subject, $context] = explode('|', $keywords.'|');
+                $score = 2 * count(array_intersect($words, explode(' ', $subject)))
+                    + count(array_intersect($words, explode(' ', $context)));
+                if ($text === $id || array_intersect($words, $tools)) {
+                    $score = 100;
+                }
+                if (!$score) {
+                    continue;
+                }
+                $scores[$id] = $score;
+            }
+            $articles[$id] = compact('id', 'title', 'steps', 'caution', 'tools');
+        }
+        if ($query !== null && !$scores) {
+            return ['mode' => 'summary', 'hint' => 'Choisissez un identifiant du sommaire ou posez une question sur un thème disponible.',
+                'topics' => $topics, 'articles' => []];
+        }
+        if ($query !== null) {
+            $best = array_keys($scores, max($scores), true);
+            $articles = array_map(static fn (string $id): array => $articles[$id], array_slice($best, 0, 3));
+        }
+        return ['mode' => $query === null ? 'guide' : 'results',
+            'hint' => 'Les étapes décrivent l’interface Dolibarr. Les outils proposés dépendent de vos droits et de la configuration.',
+            'topics' => [], 'articles' => array_values($articles)];
+    }
+}
