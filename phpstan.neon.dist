@@ -14,6 +14,7 @@ parameters:
         - ../../societe
         - ../../user
         - ../../compta
+        - ../../blockedlog/lib
     treatPhpDocTypesAsCertain: false
     reportUnmatchedIgnoredErrors: false
     ignoreErrors:

@@ -20,7 +20,7 @@ class McpAuth
         global $conf;
 
         if (!function_exists('dolEncrypt')) {
-            require_once DOL_DOCUMENT_ROOT.'/core/lib/security.lib.php';
+            require_once DOL_DOCUMENT_ROOT.'/blockedlog/lib/securitycore.lib.php';
         }
 
         $headers = function_exists('getallheaders') ? array_change_key_case(getallheaders(), CASE_UPPER) : array();
@@ -30,33 +30,37 @@ class McpAuth
             self::fail(401, 'Missing DOLAPIKEY header');
         }
 
-        // Multi-entite optionnel
-        $entity = (int) ($_SERVER['HTTP_DOLAPIENTITY'] ?? ($headers['DOLAPIENTITY'] ?? $conf->entity));
-        if ($entity > 0) {
-            $conf->entity = $entity;
+        if (stripos($apikey, 'dolcrypt:') === 0) {
+            self::fail(403, 'Invalid API key');
         }
 
-        // Comme DolibarrApiAccess : la cle peut etre stockee en clair ou chiffree (dolEncrypt).
-        $apikeyenc = dolEncrypt($apikey, '', '', 'dolibarr');
-        $sql = "SELECT rowid FROM ".MAIN_DB_PREFIX."user";
-        $sql .= " WHERE (api_key = '".$db->escape($apikey)."'";
-        $sql .= " OR api_key = '".$db->escape($apikeyenc)."')";
-        $sql .= " AND statut = 1";
-        $sql .= " AND entity IN (0, ".((int) $conf->entity).")";
+        // Dolibarr 24 permet de conserver plusieurs clés REST par utilisateur.
+        $tokens = getDolGlobalString('API_IN_TOKEN_TABLE');
+        $field = $tokens ? 't.tokenstring' : 'u.api_key';
+        $sql = "SELECT u.rowid, ".$field." AS stored_key FROM ".MAIN_DB_PREFIX."user u";
+        if ($tokens) {
+            $sql .= " JOIN ".MAIN_DB_PREFIX."oauth_token t ON t.fk_user = u.rowid";
+            $sql .= " AND t.service = 'dolibarr_rest_api' AND t.entity = ".((int) $conf->entity);
+        }
+        $encrypted = dolEncrypt($apikey, '', '', 'dolibarr');
+        $sql .= " WHERE ".$field." IN ('".$db->escape($apikey)."', '".$db->escape($encrypted)."')";
+        $sql .= " AND u.statut = 1 AND u.entity IN (0, ".((int) $conf->entity).")";
 
         $resql = $db->query($sql);
-        if (!$resql || $resql === true) {
+        if (!$resql || $resql === true || $db->num_rows($resql) !== 1) {
             self::fail(403, 'Invalid API key');
         }
         $obj = $db->fetch_object($resql);
-        if (!$obj) {
+        if (!$obj || !isset($obj->stored_key, $obj->rowid) || !hash_equals((string) dolDecrypt($obj->stored_key), $apikey)) {
             self::fail(403, 'Invalid API key');
         }
-        /** @var object{rowid: int} $obj */
 
         $user = new \User($db);
         if ($user->fetch($obj->rowid) <= 0) {
             self::fail(403, 'Cannot load user');
+        }
+        if ($user->isNotIntoValidityDateRange()) {
+            self::fail(403, 'Invalid API key');
         }
         $user->loadRights();
 

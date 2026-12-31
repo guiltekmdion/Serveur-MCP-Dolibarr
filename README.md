@@ -8,7 +8,7 @@ natives de Dolibarr — aucun credential ni couche REST externe.
 ## Prérequis
 
 - Dolibarr 19+
-- PHP 8.1+
+- PHP 8.2+
 - Composer
 - Module **API REST** (`modApi`) activé
 
@@ -16,12 +16,27 @@ natives de Dolibarr — aucun credential ni couche REST externe.
 
 ```bash
 cd htdocs/custom
-git clone <repo> mcpserver
+git clone https://github.com/guiltekmdion/Serveur-MCP-Dolibarr.git mcpserver
 cd mcpserver
 composer install --no-dev
 ```
 
 Puis dans Dolibarr : **Accueil → Configuration → Modules** → activer **Serveur MCP**.
+
+## Mise à jour vers 1.1.0
+
+La démo cible Dolibarr 24.0.4. Le SDK PHP 0.10 accepte les clients MCP avec session
+(2025-11-25) et sans session (2026-07-28). Les cinq outils tiers conservent leurs noms.
+Après mise à jour des fichiers, exécuter dans le dossier du module :
+
+```bash
+composer install --no-dev --optimize-autoloader
+composer check-platform-reqs --no-dev
+```
+
+Reconnecter les clients avec session. Les sessions sont désormais séparées par
+entité et par utilisateur. Les clés utilisateur classiques et celles de la table
+de jetons REST (`API_IN_TOKEN_TABLE`) utilisent le même en-tête `DOLAPIKEY`.
 
 ## Configuration
 
