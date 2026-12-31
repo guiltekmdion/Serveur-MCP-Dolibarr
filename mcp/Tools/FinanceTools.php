@@ -5,6 +5,7 @@ namespace Dolibarr\McpServer\Tools;
 use Mcp\Server\Exception\ToolCallException;
 use Dolibarr\McpServer\Access;
 use Mcp\Server\Capability\Attribute\McpTool;
+use Mcp\Server\Capability\Attribute\Schema;
 
 /** Les achats et les frais sont enregistrés en brouillon. Aucun ordre bancaire n'est émis. */
 final class FinanceTools
@@ -107,6 +108,9 @@ final class FinanceTools
     {
         Access::check('fournisseur', 'facture', 'creer');
         $this->supplier($supplier_id);
+        if (getDolGlobalString('SUPPLIER_INVOICE_WITH_PREDEFINED_PRICES_ONLY')) {
+            throw new ToolCallException('Cette configuration exige les tarifs fournisseurs prédéfinis.');
+        }
         $this->checkPrice($amount_ht, $vat_rate);
         $invoiceDate = Access::date($date);
         $due = Access::date($due_date);
@@ -197,40 +201,110 @@ final class FinanceTools
         return $summary;
     }
 
+    private function expenseLine(\ExpenseReport $report, int $day, int $typeId, string $description, float $amount, float $vatRate): int
+    {
+        global $db, $mysoc;
+        require_once DOL_DOCUMENT_ROOT.'/core/lib/price.lib.php';
+        $this->checkPrice($amount, $vatRate);
+        if (getDolGlobalString('EXPENSEREPORT_FILE_IS_REQUIRED')
+            || (isModEnabled('project') && getDolGlobalString('EXPENSEREPORT_PROJECT_IS_REQUIRED'))) {
+            throw new ToolCallException('Justificatif ou projet obligatoire, saisir la dépense dans Dolibarr.');
+        }
+        if (!getLocalTaxesFromRate((string) $vatRate, 0, new \Societe($db), $mysoc)) {
+            throw new ToolCallException('TVA non configurée pour le pays de la société.');
+        }
+        $category = Access::one('SELECT type FROM '.MAIN_DB_PREFIX.'c_type_fees WHERE active = 1 AND id = '.Access::id($typeId));
+        $type = in_array($category['type'], [1, '1'], true) ? 1 : 0;
+        $lineId = $report->addline(1, $amount, $typeId, (string) $vatRate, (string) $day, Access::text($description, 1000), type: $type);
+        if ($lineId <= 0) {
+            throw new ToolCallException('Ajout de la dépense impossible.');
+        }
+        return $lineId;
+    }
+
     /** @return array{id:int,draft:bool} */
-    #[McpTool(name: 'expense_report_create', description: 'Créer pour moi une note de frais brouillon à une dépense TTC, date AAAA-MM-JJ, catégorie issue de expense_type_list, TVA en pourcentage.')]
-    public function addExpense(string $date, int $type_id, string $description, float $amount_ttc, float $vat_rate): array
+    #[McpTool(name: 'expense_report_create', description: 'Créer ma note de frais brouillon avec une première dépense TTC au jour de début, en option une date de fin incluse end_date. Dates AAAA-MM-JJ, type_id issu de expense_type_list, TVA en pourcentage.')]
+    public function addExpense(string $date, int $type_id, string $description, float $amount_ttc, float $vat_rate, ?string $end_date = null): array
     {
         Access::check('expensereport', 'creer');
-        $this->checkPrice($amount_ttc, $vat_rate);
         $day = Access::date($date);
-        $category = Access::one('SELECT type FROM '.MAIN_DB_PREFIX.'c_type_fees WHERE active = 1 AND id = '.Access::id($type_id));
-        $id = Access::transaction(function () use ($day, $type_id, $description, $amount_ttc, $vat_rate, $category): int {
-            global $db, $user, $mysoc;
+        $end = $end_date === null ? $day : Access::date($end_date);
+        if ($end < $day) {
+            throw new ToolCallException('Date de fin antérieure à la première dépense.');
+        }
+        $id = Access::transaction(function () use ($day, $end, $type_id, $description, $amount_ttc, $vat_rate): int {
+            global $db, $user;
             require_once DOL_DOCUMENT_ROOT.'/expensereport/class/expensereport.class.php';
-            require_once DOL_DOCUMENT_ROOT.'/core/lib/price.lib.php';
-            if (!getLocalTaxesFromRate((string) $vat_rate, 0, new \Societe($db), $mysoc)) {
-                throw new ToolCallException('TVA non configurée pour le pays de la société.');
-            }
+            require_once DOL_DOCUMENT_ROOT.'/core/lib/date.lib.php';
             $report = new \ExpenseReport($db);
             $report->fk_user_author = $user->id;
-            $report->date_debut = $report->date_fin = $day;
-            if ($report->create($user) <= 0
-                || $report->addline(1, $amount_ttc, $type_id, (string) $vat_rate, (string) $day, Access::text($description, 1000), type: in_array($category['type'], [1, '1'], true) ? 1 : 0) <= 0) {
+            $report->date_debut = $day;
+            $report->date_fin = $end;
+            if (!getDolGlobalString('EXPENSEREPORT_ALLOW_OVERLAPPING_PERIODS')
+                && $report->periodExists($user, dol_get_first_hour($day), $end) != 0) {
+                throw new ToolCallException('Période indisponible. Consulter vos notes existantes.');
+            }
+            if ($report->create($user) <= 0) {
                 throw new ToolCallException('Création de la note de frais impossible.');
             }
+            $this->expenseLine($report, $day, $type_id, $description, $amount_ttc, $vat_rate);
             return $report->id;
         });
         return ['id' => $id, 'draft' => true];
     }
 
+    /** @return array{id:int,line_id:int} */
+    #[McpTool(name: 'expense_report_add_line', description: 'Ajouter une dépense TTC à ma note de frais brouillon. Date AAAA-MM-JJ dans la période de la note, type_id issu de expense_type_list et TVA en pourcentage.')]
+    public function addExpenseLine(int $id, string $date, int $type_id, string $description, float $amount_ttc, float $vat_rate): array
+    {
+        Access::check('expensereport', 'lire');
+        Access::check('expensereport', 'creer');
+        $day = Access::date($date);
+        $lineId = Access::transaction(function () use ($id, $date, $day, $type_id, $description, $amount_ttc, $vat_rate): int {
+            global $db, $user, $conf;
+            require_once DOL_DOCUMENT_ROOT.'/expensereport/class/expensereport.class.php';
+            $sql = 'SELECT rowid FROM '.MAIN_DB_PREFIX.'expensereport WHERE rowid = '.Access::id($id)
+                .' AND entity = '.((int) $conf->entity).' AND fk_user_author = '.Access::id((int) $user->id)
+                .' AND fk_statut = '.\ExpenseReport::STATUS_DRAFT.' AND paid = 0'
+                ." AND '".$db->escape($date)."' BETWEEN date_debut AND date_fin FOR UPDATE";
+            $locked = $db->query($sql);
+            if (!$locked || $locked === true || !$db->fetch_object($locked)) {
+                throw new ToolCallException('Brouillon personnel indisponible ou dépense hors période.');
+            }
+            $db->free($locked);
+            $report = new \ExpenseReport($db);
+            if ($report->fetch($id) <= 0) {
+                throw new ToolCallException('Note de frais indisponible.');
+            }
+            return $this->expenseLine($report, $day, $type_id, $description, $amount_ttc, $vat_rate);
+        });
+        return ['id' => $id, 'line_id' => $lineId];
+    }
+
     /**
-     * Verrouiller les deux lignes avant lecture du solde pour prévenir un double enregistrement.
-     * Une deuxième demande doit constater la clôture de la facture.
-     * @return array{invoice_id:int,payment_id:int}
+     * Le compte et la facture sont déjà verrouillés. La référence doit être unique sur
+     * le compte (y compris les écritures manuelles) et pour les paiements de la facture.
      */
-    #[McpTool(name: 'invoice_record_transfer', description: 'Enregistrer un virement reçu soldant une facture client standard validée, dans la devise société. Confirmer explicitement avec l’utilisateur la référence, le solde, le compte, la date AAAA-MM-JJ et la référence bancaire avant confirm=true. Aucun virement émis.')]
-    public function transfer(int $invoice_id, string $expected_ref, float $expected_balance, int $account_id, string $date, string $bank_reference, bool $confirm = false): array
+    private function checkTransferReference(int $invoiceId, int $accountId, string $reference): void
+    {
+        global $db;
+        $value = "LOWER('".$db->escape($reference)."')";
+        $bank = 'SELECT rowid FROM '.MAIN_DB_PREFIX.'bank WHERE fk_account = '.$accountId
+            .' AND LOWER(TRIM(num_chq)) = '.$value;
+        $payments = 'SELECT p.rowid FROM '.MAIN_DB_PREFIX.'paiement_facture pf'
+            .' JOIN '.MAIN_DB_PREFIX.'paiement p ON p.rowid = pf.fk_paiement'
+            .' WHERE pf.fk_facture = '.$invoiceId.' AND LOWER(TRIM(p.num_paiement)) = '.$value;
+        if (Access::rows($bank, 1)['count'] || Access::rows($payments, 1)['count']) {
+            throw new ToolCallException('Référence bancaire déjà utilisée. Vérifier les règlements avant toute nouvelle saisie.');
+        }
+    }
+
+    /**
+     * @param float|null $amount Montant reçu. En son absence, régler tout le solde confirmé.
+     * @return array{invoice_id:int,payment_id:int,amount:float,remaining_balance:float,paid:bool}
+     */
+    #[McpTool(name: 'invoice_record_transfer', description: 'Enregistrer un virement déjà reçu sur une facture client standard validée, en devise société. Confirmer avec l’utilisateur la facture, le solde avant règlement (expected_balance), le montant (amount, solde entier si omis), le compte, la date AAAA-MM-JJ et la référence bancaire unique avant confirm=true. Aucun virement émis.')]
+    public function transfer(int $invoice_id, string $expected_ref, float $expected_balance, int $account_id, string $date, string $bank_reference, bool $confirm = false, #[Schema(type: 'number')] ?float $amount = null): array
     {
         Access::check('facture', 'lire');
         Access::check('facture', 'paiement');
@@ -240,11 +314,26 @@ final class FinanceTools
         if (!$confirm || !is_finite($expected_balance) || $expected_balance <= 0 || $date > date('Y-m-d')) {
             throw new ToolCallException('Confirmer un solde positif déjà reçu.');
         }
-        $paymentId = Access::transaction(function () use ($invoice_id, $expected_ref, $expected_balance, $account_id, $day, $bank_reference): int {
+        $amount ??= $expected_balance;
+        if (!is_finite($amount) || $amount <= 0 || $amount > $expected_balance
+            || (float) price2num($amount, 'MT') !== $amount || (float) price2num($expected_balance, 'MT') !== $expected_balance) {
+            throw new ToolCallException('Vérifier le montant reçu, sa précision et le solde avant règlement.');
+        }
+        $bank_reference = Access::text($bank_reference, 50);
+        if ($bank_reference === '0' || preg_match('/[\x00-\x1f\x7f]/', $bank_reference)) {
+            throw new ToolCallException('Référence bancaire invalide.');
+        }
+        $remaining = (float) price2num($expected_balance - $amount, 'MT');
+        $paid = $remaining === 0.0;
+        $paymentId = Access::transaction(function () use (
+            $invoice_id, $expected_ref, $expected_balance, $account_id, $day, $bank_reference, $amount, $remaining, $paid
+        ): int {
             global $db, $user, $conf;
             require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
             require_once DOL_DOCUMENT_ROOT.'/compta/paiement/class/paiement.class.php';
             require_once DOL_DOCUMENT_ROOT.'/compta/bank/class/account.class.php';
+            // Première lecture de la transaction. Deux saisies MCP sur le même compte
+            // ou la même facture doivent relire l'état après le premier enregistrement.
             $sql = 'SELECT f.rowid FROM '.MAIN_DB_PREFIX.'facture f JOIN '.MAIN_DB_PREFIX.'bank_account a'
                 .' ON a.entity = f.entity AND a.rowid = '.Access::id($account_id)
                 .' WHERE f.rowid = '.Access::id($invoice_id).' AND f.entity = '.((int) $conf->entity)
@@ -266,6 +355,7 @@ final class FinanceTools
             if ($balance <= 0 || $balance !== $expected_balance || !empty($invoice->error)) {
                 throw new ToolCallException('Le solde actuel diffère du montant confirmé.');
             }
+            $this->checkTransferReference($invoice_id, $account_id, $bank_reference);
             $mode = Access::one('SELECT id FROM '.MAIN_DB_PREFIX."c_paiement WHERE code = 'VIR' AND active = 1"
                 .' AND type IN (0, 2) AND entity IN ('.getEntity('c_paiement').')');
             if (!is_numeric($mode['id'])) {
@@ -273,20 +363,32 @@ final class FinanceTools
             }
             $payment = new \Paiement($db);
             $payment->datepaye = $day;
-            $payment->amounts = [$invoice_id => $balance];
+            $payment->amounts = [$invoice_id => $amount];
             $payment->multicurrency_code = [$invoice_id => getDolCurrency()];
             $payment->multicurrency_tx = [$invoice_id => 1.0];
             $payment->paiementid = (int) $mode['id'];
             $payment->paiementcode = 'VIR';
-            $payment->num_payment = Access::text($bank_reference, 50);
-            $id = $payment->create($user, 1);
+            $payment->num_payment = $bank_reference;
+            $id = $payment->create($user, (int) $paid);
             if ($id <= 0 || $payment->addPaymentToBank($user, 'payment', '(CustomerInvoicePayment)', $account_id, '', '') <= 0) {
                 throw new ToolCallException('Échec de l’enregistrement du règlement.');
             }
-            Access::one('SELECT rowid FROM '.MAIN_DB_PREFIX.'facture WHERE rowid = '.$invoice_id
-                .' AND fk_statut = '.\Facture::STATUS_CLOSED.' AND paye = 1');
+            // Le solde est recalculé par Dolibarr, avoirs et acomptes inclus.
+            $status = $paid ? \Facture::STATUS_CLOSED : \Facture::STATUS_VALIDATED;
+            Access::one('SELECT f.rowid FROM '.MAIN_DB_PREFIX.'facture f'
+                .' JOIN '.MAIN_DB_PREFIX.'paiement_facture pf ON pf.fk_facture = f.rowid'
+                .' JOIN '.MAIN_DB_PREFIX.'paiement p ON p.rowid = pf.fk_paiement'
+                .' JOIN '.MAIN_DB_PREFIX.'bank b ON b.rowid = p.fk_bank'
+                .' WHERE f.rowid = '.$invoice_id.' AND p.rowid = '.$id.' AND b.fk_account = '.$account_id
+                .' AND f.fk_statut = '.$status.' AND f.paye = '.((int) $paid));
+            if ((float) $invoice->getRemainToPay() !== $remaining || !empty($invoice->error)) {
+                throw new ToolCallException('Solde après règlement incohérent, enregistrement annulé.');
+            }
             return $id;
         });
-        return ['invoice_id' => $invoice_id, 'payment_id' => $paymentId];
+        return [
+            'invoice_id' => $invoice_id, 'payment_id' => $paymentId, 'amount' => $amount,
+            'remaining_balance' => $remaining, 'paid' => $paid,
+        ];
     }
 }

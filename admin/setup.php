@@ -32,6 +32,8 @@ $action = GETPOST('action', 'aZ09');
 $switches = [
     'setenabled' => ['MCPSERVER_ENABLED', 'McpServerEnabled'],
     'setreadonly' => ['MCPSERVER_READONLY', 'McpServerReadOnly'],
+    'setdownload' => ['MCPSERVER_ALLOW_DOWNLOAD', 'McpServerAllowDownload'],
+    'setupload' => ['MCPSERVER_ALLOW_UPLOAD', 'McpServerAllowUpload'],
     'setemail' => ['MCPSERVER_ALLOW_EMAIL', 'McpServerAllowEmail'],
 ];
 if (isset($switches[$action]) && $_SERVER['REQUEST_METHOD'] === 'POST') {

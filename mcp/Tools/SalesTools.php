@@ -142,6 +142,7 @@ final class SalesTools
     /** @return array<string,mixed> */
     private function details(string $kind, ?int $id, ?string $ref): array
     {
+        global $user;
         $doc = $this->load($kind, $id, $ref);
         $data = [
             'id' => (int) $doc->id, 'ref' => $doc->ref, 'thirdparty_id' => (int) $doc->socid,
@@ -154,13 +155,19 @@ final class SalesTools
             $data['remaining_balance'] = $doc->getRemainToPay();
             $data['due_date'] = dol_print_date($doc->date_lim_reglement, '%Y-%m-%d');
         }
+        $remaining = $doc instanceof \Commande && isModEnabled('expedition') && $user->hasRight('expedition', 'lire')
+            ? FulfillmentTools::remaining($doc) : [];
         foreach ($doc->lines as $line) {
-            $data['lines'][] = [
+            $record = [
                 'id' => (int) $line->id, 'product_id' => (int) $line->fk_product,
                 'description' => $line->desc, 'quantity' => $line->qty, 'unit_price_ht' => $line->subprice,
                 'vat_rate' => $line->tva_tx, 'discount_percent' => $line->remise_percent,
                 'total_ht' => $line->total_ht, 'total_ttc' => $line->total_ttc,
             ];
+            if (isset($remaining[$line->id])) {
+                $record['remaining_to_ship'] = $remaining[$line->id];
+            }
+            $data['lines'][] = $record;
         }
         return $data;
     }
@@ -173,7 +180,7 @@ final class SalesTools
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'order_get', description: 'Lire une commande client et ses lignes par id ou référence exacte.')]
+    #[McpTool(name: 'order_get', description: 'Lire une commande client et ses lignes par id ou référence. remaining_to_ship exclut les quantités en brouillon d’expédition.')]
     public function order(?int $id = null, ?string $ref = null): array
     {
         return $this->details('order', $id, $ref);
@@ -262,11 +269,10 @@ final class SalesTools
     }
 
     /** @return array<string,int> */
-    private function add(string $kind, int $id, string $description, float $quantity, float $unit_price_ht, float $vat_rate, ?int $product_id, bool $service): array
+    private function add(string $kind, int $id, string $description, float $quantity, ?float $unit_price_ht, ?float $vat_rate, ?int $product_id, bool $service): array
     {
         $description = Access::text($description, 4000);
-        if (!is_finite($quantity) || $quantity <= 0 || !is_finite($unit_price_ht) || $unit_price_ht < 0
-            || !is_finite($vat_rate) || $vat_rate < 0 || $vat_rate > 100) {
+        if (!is_finite($quantity) || $quantity <= 0) {
             throw new ToolCallException('Quantité, prix HT ou taux de TVA invalide.');
         }
         $line_id = Access::transaction(function () use ($kind, $id, $description, $quantity, $unit_price_ht, $vat_rate, $product_id, $service): int {
@@ -276,6 +282,7 @@ final class SalesTools
                 throw new ToolCallException('Tiers indisponible.');
             }
             $type = (int) $service;
+            $discount = 0.0;
             if ($product_id !== null) {
                 require_once DOL_DOCUMENT_ROOT.'/product/class/product.class.php';
                 $item = Access::one('SELECT fk_product_type FROM '.MAIN_DB_PREFIX.'product WHERE rowid = '.Access::id($product_id)
@@ -285,43 +292,71 @@ final class SalesTools
                     1, '1' => 1,
                     default => throw new ToolCallException('Produit ou service standard requis.'),
                 };
-                Access::check($type === 1 ? 'service' : 'produit', 'lire');
+                $module = $type === 1 ? 'service' : 'product';
+                Access::check($module, 'lire');
+                if (getDolGlobalString('MAIN_USE_ADVANCED_PERMS')) {
+                    Access::check($module, $module.'_advance', 'read_prices');
+                }
                 $product = new \Product($db);
                 if ($product->fetch($product_id) <= 0) {
                     throw new ToolCallException('Produit indisponible.');
                 }
                 $price = $product->getSellPrice($mysoc, $doc->thirdparty);
-                if ($unit_price_ht < (float) $price['price_min']) {
+                if ($unit_price_ht === null || $vat_rate === null) {
+                    if ($product->fk_price_expression || $price['price_base_type'] !== 'HT'
+                        || !is_numeric($price['tva_tx']) || $price['tva_npr']
+                        || !empty($product->default_vat_code) || !empty($price['localtax1']) || !empty($price['localtax2'])) {
+                        throw new ToolCallException('Tarif complexe, vérifier le prix et la TVA dans Dolibarr.');
+                    }
+                    $quote = (new InventoryTools())->quote($product_id, (int) $doc->socid, $quantity);
+                    if (!is_numeric($quote['unit_price_ht_before_discount']) || !is_numeric($quote['discount_percent'])
+                        || !is_numeric($quote['vat_rate'])) {
+                        throw new ToolCallException('Tarif client indisponible.');
+                    }
+                    // Un prix explicite est déjà net. La remise calculée ne
+                    // concerne que le prix brut automatiquement sélectionné.
+                    if ($unit_price_ht === null) {
+                        $unit_price_ht = (float) $quote['unit_price_ht_before_discount'];
+                        $discount = (float) $quote['discount_percent'];
+                    }
+                    $vat_rate ??= (float) $quote['vat_rate'];
+                }
+                $minimum = price2num($price['price_min']);
+                if (!empty($minimum) && $unit_price_ht * (1 - $discount / 100) < (float) $minimum) {
                     throw new ToolCallException('Prix de vente inférieur au minimum autorisé.');
                 }
             }
+            if ($unit_price_ht === null || !is_finite($unit_price_ht) || $unit_price_ht < 0
+                || $vat_rate === null || !is_finite($vat_rate) || $vat_rate < 0 || $vat_rate > 100) {
+                throw new ToolCallException('Prix HT et taux de TVA valides requis.');
+            }
             // Les signatures diffèrent selon la position des champs de TVA et de type.
             return match (true) {
-                $doc instanceof \Propal => $doc->addline($description, $unit_price_ht, $quantity, $vat_rate, fk_product: $product_id ?? 0, type: $type),
-                $doc instanceof \Commande => $doc->addline($description, $unit_price_ht, $quantity, $vat_rate, fk_product: $product_id ?? 0, type: $type),
-                default => $doc->addline($description, $unit_price_ht, $quantity, $vat_rate, fk_product: $product_id ?? 0, type: $type),
+                $doc instanceof \Propal => $doc->addline($description, $unit_price_ht, $quantity, $vat_rate, fk_product: $product_id ?? 0, remise_percent: $discount, type: $type),
+                $doc instanceof \Commande => $doc->addline($description, $unit_price_ht, $quantity, $vat_rate, fk_product: $product_id ?? 0, remise_percent: $discount, type: $type),
+                default => $doc->addline($description, $unit_price_ht, $quantity, $vat_rate, fk_product: $product_id ?? 0, remise_percent: $discount, type: $type),
             };
         });
         return ['id' => $id, 'line_id' => $line_id];
     }
 
     /** @return array<string,int> */
-    #[McpTool(name: 'proposal_add_line', description: 'Ajouter une ligne de devis brouillon, prix unitaire HT et TVA en pourcentage. Sans product_id, ligne libre de service par défaut.')]
-    public function addProposalLine(int $id, string $description, float $quantity, float $unit_price_ht, float $vat_rate, ?int $product_id = null, bool $service = true): array
+    #[McpTool(name: 'proposal_add_line', description: 'Ajouter une ligne de devis brouillon, prix unitaire HT et TVA en pourcentage. Sur produit, prix HT omis avec remise client selon product_sell_price, TVA omise selon le tiers. Sinon service libre par défaut.')]
+    public function addProposalLine(int $id, string $description, float $quantity, ?float $unit_price_ht = null, ?float $vat_rate = null, ?int $product_id = null, bool $service = true): array
     {
         return $this->add('proposal', $id, $description, $quantity, $unit_price_ht, $vat_rate, $product_id, $service);
     }
 
     /** @return array<string,int> */
-    #[McpTool(name: 'order_add_line', description: 'Ajouter une ligne à une commande client brouillon, prix unitaire HT et TVA en pourcentage. Sans product_id, service libre par défaut.')]
-    public function addOrderLine(int $id, string $description, float $quantity, float $unit_price_ht, float $vat_rate, ?int $product_id = null, bool $service = true): array
+    #[McpTool(name: 'order_add_line', description: 'Ajouter une ligne à une commande client brouillon, prix unitaire HT et TVA en pourcentage. Sur produit, prix HT omis avec remise client selon product_sell_price, TVA omise selon le tiers. Sinon service libre par défaut.')]
+    public function addOrderLine(int $id, string $description, float $quantity, ?float $unit_price_ht = null, ?float $vat_rate = null, ?int $product_id = null, bool $service = true): array
     {
         return $this->add('order', $id, $description, $quantity, $unit_price_ht, $vat_rate, $product_id, $service);
     }
 
     /** @return array<string,int> */
-    #[McpTool(name: 'invoice_add_line', description: 'Ajouter une ligne à une facture client brouillon, prix unitaire HT et TVA en pourcentage. Sans product_id, service libre par défaut.')]
-    public function addInvoiceLine(int $id, string $description, float $quantity, float $unit_price_ht, float $vat_rate, ?int $product_id = null, bool $service = true): array
+    #[McpTool(name: 'invoice_add_line', description: 'Ajouter une ligne à une facture client brouillon, prix unitaire HT et TVA en pourcentage. Sur produit, prix HT omis avec remise client selon product_sell_price, TVA omise selon le tiers. Sinon service libre par défaut.')]
+    public function addInvoiceLine(int $id, string $description, float $quantity, ?float $unit_price_ht = null, ?float $vat_rate = null, ?int $product_id = null, bool $service = true): array
     {
         return $this->add('invoice', $id, $description, $quantity, $unit_price_ht, $vat_rate, $product_id, $service);
     }
@@ -345,6 +380,40 @@ final class SalesTools
     }
 
     /** @return array<string,int> */
+    #[McpTool(name: 'proposal_close', description: 'Enregistrer la décision déjà reçue du client, accepted ou refused, sur un devis validé. Ce classement ne signe pas le devis. Confirmer la référence et le montant TTC.')]
+    public function closeProposal(int $id, string $decision, string $expected_ref, float $expected_total_ttc): array
+    {
+        Access::check('propal', 'creer');
+        if (getDolGlobalString('MAIN_USE_ADVANCED_PERMS')) {
+            Access::check('propal', 'propal_advance', 'close');
+        }
+        $status = Access::transaction(function () use ($id, $decision, $expected_ref, $expected_total_ttc): int {
+            global $user;
+            $doc = $this->lock('proposal', $id);
+            if (!$doc instanceof \Propal || (int) $doc->status !== \Propal::STATUS_VALIDATED || !$doc->lines
+                || $doc->ref !== $expected_ref || !is_finite($expected_total_ttc)
+                || abs((float) $doc->total_ttc - $expected_total_ttc) > 0.000001) {
+                throw new ToolCallException('Vérifier le statut validé, la référence et le montant TTC du devis.');
+            }
+            $status = match ($decision) {
+                'accepted' => \Propal::STATUS_SIGNED,
+                'refused' => \Propal::STATUS_NOTSIGNED,
+                default => throw new ToolCallException('Décision attendue : accepted ou refused.'),
+            };
+            if (getDolGlobalString('WORKFLOW_PROPAL_AUTOCREATE_ORDER') || getDolGlobalString('ORDER_VALID_AFTER_CLOSE_PROPAL')
+                || (!empty($doc->multicurrency_code) && $doc->multicurrency_code !== getDolCurrency())) {
+                throw new ToolCallException('Automatisation ou devise étrangère active, classer le devis dans Dolibarr.');
+            }
+            $this->ensureUnlinked('propal', $id, 'commande');
+            if ($doc->closeProposal($user, $status) <= 0) {
+                throw new ToolCallException('Classement refusé par Dolibarr.');
+            }
+            return $status;
+        });
+        return ['id' => $id, 'status' => $status];
+    }
+
+    /** @return array<string,int> */
     #[McpTool(name: 'order_from_proposal', description: 'Créer une commande brouillon liée à un devis déjà signé. Refuse une deuxième conversion.')]
     public function fromProposal(int $proposal_id): array
     {
@@ -354,6 +423,9 @@ final class SalesTools
             $source = $this->lock('proposal', $proposal_id);
             if (!$source instanceof \Propal || (int) $source->status !== \Propal::STATUS_SIGNED || !$source->lines) {
                 throw new ToolCallException('Un devis signé avec lignes est requis.');
+            }
+            if (!empty($source->multicurrency_code) && $source->multicurrency_code !== getDolCurrency()) {
+                throw new ToolCallException('Convertir le devis en devise étrangère dans Dolibarr.');
             }
             if (getDolGlobalString('ORDER_VALID_AFTER_CLOSE_PROPAL')) {
                 throw new ToolCallException('Validation automatique active, convertir dans Dolibarr.');
@@ -376,6 +448,9 @@ final class SalesTools
             if (!$source instanceof \Commande || (int) $source->status < \Commande::STATUS_VALIDATED || $source->billed || !$source->lines) {
                 throw new ToolCallException('Une commande validée, non facturée et avec lignes est requise.');
             }
+            if (!empty($source->multicurrency_code) && $source->multicurrency_code !== getDolCurrency()) {
+                throw new ToolCallException('Facturer la commande en devise étrangère dans Dolibarr.');
+            }
             $this->ensureUnlinked('commande', $order_id, 'facture');
             $invoice = new \Facture($db);
             // createFromOrder renvoie un code de succès, pas l'identifiant.
@@ -389,9 +464,17 @@ final class SalesTools
 
     private function ensureUnlinked(string $source, int $id, string $target): void
     {
-        $check = Access::rows('SELECT rowid FROM '.MAIN_DB_PREFIX.'element_element'
-            ." WHERE sourcetype = '$source' AND fk_source = $id AND targettype = '$target'", 1);
-        if ($check['count'] > 0) {
+        global $db;
+        // Les liaisons manuelles de Dolibarr peuvent aussi être inversées.
+        $result = $db->query('SELECT rowid FROM '.MAIN_DB_PREFIX.'element_element'
+            ." WHERE (sourcetype = '$source' AND fk_source = $id AND targettype = '$target')"
+            ." OR (targettype = '$source' AND fk_target = $id AND sourcetype = '$target') FOR UPDATE");
+        if (!$result || $result === true) {
+            throw new ToolCallException('Vérification des pièces liées impossible.');
+        }
+        $linked = $db->num_rows($result) > 0;
+        $db->free($result);
+        if ($linked) {
             throw new ToolCallException('Un document cible est déjà lié à cette pièce.');
         }
     }

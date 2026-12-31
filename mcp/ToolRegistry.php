@@ -4,6 +4,7 @@ namespace Dolibarr\McpServer;
 
 use Mcp\Schema\ToolAnnotations;
 use Mcp\Server\Builder;
+use Mcp\Server\Exception\ToolCallException;
 use Mcp\Server\Capability\Attribute\McpTool;
 use Mcp\Server\Capability\Registry\ElementReference;
 use Mcp\Server\Capability\Registry\ReferenceHandler;
@@ -16,6 +17,7 @@ final class ToolRegistry implements ReferenceHandlerInterface
 {
     /** Seules ces opérations sont exposées en lecture seule. Tout ajout est une écriture par défaut. */
     private const READS = [
+        'product_sell_price', 'supplier_get', 'document_download', 'accounting_entry_list',
         'server_info', 'user_list', 'thirdparty_list', 'thirdparty_get', 'contact_list', 'contact_get',
         'product_list', 'product_get', 'warehouse_list', 'warehouse_get', 'stock_list', 'stock_movement_list',
         'proposal_list', 'proposal_get', 'order_list', 'order_get', 'invoice_list', 'invoice_get',
@@ -26,14 +28,71 @@ final class ToolRegistry implements ReferenceHandlerInterface
         'agenda_get', 'category_list', 'member_list', 'member_get', 'subscription_list', 'currency_list', 'holiday_list',
     ];
 
-    public function register(Builder $builder): void
+    /** Filtrer les domaines indisponibles. L’autorisation fine dépend ensuite des paramètres et de la pièce. */
+    private function visible(string $name): bool
     {
         global $user;
+        if ($name === 'server_info') {
+            return true;
+        }
+        if (!empty($user->socid)) {
+            return in_array($name, ['thirdparty_list', 'thirdparty_get'], true)
+                && $user instanceof \User && isModEnabled('societe') && $user->hasRight('societe', 'lire');
+        }
+        if (($name === 'document_download' && !getDolGlobalString('MCPSERVER_ALLOW_DOWNLOAD'))
+            || ($name === 'document_attach' && !getDolGlobalString('MCPSERVER_ALLOW_UPLOAD'))) {
+            return false;
+        }
+        if ($name === 'proposal_reminder_send' && (!getDolGlobalString('MCPSERVER_ALLOW_EMAIL') || getDolGlobalString('MAIN_DISABLE_ALL_MAILS'))) {
+            return false;
+        }
+        if ($name === 'invoice_record_transfer') {
+            return Access::can('facture', 'lire') && Access::can('facture', 'paiement')
+                && Access::can('banque', 'lire') && Access::can('banque', 'modifier');
+        }
+        if ($name === 'supplier_order_approve') {
+            return Access::can('fournisseur', 'commande', 'lire') && Access::can('fournisseur', 'commande', 'approuver');
+        }
+        $family = explode('_', $name, 2)[0];
+        return match ($family) {
+            'user' => Access::can('user', 'user', 'lire'),
+            'thirdparty' => Access::can('societe', 'lire'),
+            'contact' => Access::can('societe', 'contact', 'lire'),
+            'proposal' => Access::can('propal', 'lire'),
+            'invoice' => Access::can('facture', 'lire'),
+            'order' => Access::can('commande', 'lire'),
+            'sales', 'document' => Access::can('propal', 'lire') || Access::can('commande', 'lire') || Access::can('facture', 'lire'),
+            'product' => Access::can('product', 'lire') || Access::can('service', 'lire'),
+            'warehouse', 'stock' => Access::can('stock', 'lire'),
+            'project', 'task' => Access::can('projet', 'lire'),
+            'ticket' => Access::can('ticket', 'read'),
+            'intervention' => Access::can('ficheinter', 'lire'),
+            'agenda' => Access::can('agenda', 'myactions', 'read'),
+            'contract' => Access::can('contrat', 'lire'),
+            'shipment' => Access::can('expedition', 'lire'),
+            'bank' => Access::can('banque', 'lire'),
+            'expense' => Access::can('expensereport', 'lire'),
+            'supplier' => (!str_starts_with($name, 'supplier_invoice_') && Access::can('fournisseur', 'commande', 'lire'))
+                || (!str_starts_with($name, 'supplier_order_') && Access::can('fournisseur', 'facture', 'lire')),
+            'accounting' => Access::can('accounting', 'mouvements', 'lire'),
+            'category' => Access::can('categorie', 'lire'),
+            'member' => Access::can('adherent', 'lire'),
+            'subscription' => Access::can('adherent', 'cotisation', 'lire'),
+            'holiday' => Access::can('holiday', 'read') || Access::can('holiday', 'readall'),
+            'currency' => Access::can('multicurrency', 'currency', 'read'),
+            default => false,
+        };
+    }
+
+    public function register(Builder $builder): void
+    {
         $builder->setReferenceHandler($this);
         $builder->addResource([Tools\WorkspaceTools::class, 'info'], 'dolibarr://server/info',
             name: 'dolibarr_context', description: 'Version, entité et politique du serveur courant.', mimeType: 'application/json');
-        if (empty($user->socid)) {
+        if (Access::can('societe', 'lire')) {
             $builder->addPrompt([Workflows::class, 'customer'], name: 'customer_brief', description: 'Préparer un rendez-vous client par identifiant de tiers.');
+        }
+        if (Access::can('facture', 'lire') && Access::can('societe', 'lire')) {
             $builder->addPrompt([Workflows::class, 'cash'], name: 'payment_calendar', description: 'Analyser les échéances entre deux dates AAAA-MM-JJ.');
         }
         $files = (new Finder())->files()->in(__DIR__.'/Tools')->depth(0)->name('*Tools.php')->sortByName();
@@ -50,10 +109,7 @@ final class ToolRegistry implements ReferenceHandlerInterface
                     if (!$read && getDolGlobalString('MCPSERVER_READONLY', '1')) {
                         continue;
                     }
-                    if (!empty($user->socid) && !in_array($name, ['server_info', 'thirdparty_list', 'thirdparty_get'], true)) {
-                        continue;
-                    }
-                    if ($name === 'proposal_reminder_send' && (!getDolGlobalString('MCPSERVER_ALLOW_EMAIL') || getDolGlobalString('MAIN_DISABLE_ALL_MAILS'))) {
+                    if (!$this->visible($name)) {
                         continue;
                     }
                     $builder->addTool([$class, $method->name], name: $name, description: $tool->description,
@@ -70,6 +126,10 @@ final class ToolRegistry implements ReferenceHandlerInterface
         global $user, $conf;
         $ok = false;
         try {
+            // Un paramètre de livraison partielle mal orthographié ne doit jamais déclencher une livraison complète.
+            if ($reference instanceof ToolReference && array_diff_key($arguments, ['_request' => true, '_session' => true], (array) ($reference->tool->inputSchema['properties'] ?? []))) {
+                throw new ToolCallException('Argument inconnu. Vérifier les paramètres avec tools/list.');
+            }
             $result = (new ReferenceHandler())->handle($reference, $arguments);
             $ok = true;
             return $result;
