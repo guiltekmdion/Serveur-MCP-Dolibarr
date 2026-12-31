@@ -1,4 +1,4 @@
-# Serveur MCP pour Dolibarr · 1.4.0
+# Serveur MCP pour Dolibarr · 1.4.1
 
 Module PHP natif pour interroger et piloter Dolibarr depuis un client [MCP](https://modelcontextprotocol.io/). Le serveur utilise les classes métier de l’ERP et le [SDK PHP officiel](https://github.com/modelcontextprotocol/php-sdk). Il n’embarque ni agent autonome ni service Node.
 
@@ -25,6 +25,12 @@ Pour une mise à jour, remplacer les fichiers du module puis exécuter les deux 
 5. Contrôler `server_info` puis `thirdparty_list` avec `{"limit": 5}`. Vérifier les droits avec un compte restreint avant d’ouvrir les écritures.
 
 **Mise à jour vers la 1.4** — Les noms de la 1.3 sont conservés. Une entité déjà ouverte en écriture peut désormais autoriser la validation d’expéditions et la création de factures depuis ces expéditions. Vérifier les droits, les règles de déstockage et les automatisations. La lecture seule reste le réglage par défaut. Les relances, le téléchargement et le dépôt de PDF restent désactivés séparément par défaut.
+
+## Connexion et accès distant
+
+Le client doit envoyer `DOLAPIKEY` à chaque requête HTTPS. Le module ne reprend pas la session web et ne propose pas de connexion OAuth. Un client limité à OAuth ne peut donc pas se connecter directement. Enregistrer la clé dans les secrets du client ou de son hébergeur. Ne jamais la placer dans une URL ou une conversation. Utiliser une clé par utilisateur et un compte distinct pour chaque automatisation.
+
+Le domaine de connexion doit correspondre à celui de `$dolibarr_main_url_root` dans `htdocs/conf/conf.php`. Derrière un reverse proxy, conserver cet hôte dans `Host`. Une erreur `403 Invalid Host header` indique un écart avec le domaine configuré. Si le client envoie `Origin`, vérifier aussi que PHP voit le protocole et le port publics pour que le SDK puisse contrôler l’origine. Les alias de boucle locale sont acceptés ensemble uniquement pour une installation configurée en local.
 
 ## Obtenir de l’aide dans le client MCP
 

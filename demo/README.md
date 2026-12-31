@@ -54,6 +54,8 @@ python3 ../dev/integration.py
 python3 ../dev/integration.py --write-demo
 ```
 
+Le test contrôle aussi les refus en cas d’hôte ou d’origine inconnus. Pour reproduire une installation sur un domaine dans une démo jetable, configurer `$dolibarr_main_url_root` sur `https://erp.example.test` puis lancer `python3 ../dev/integration.py --host erp.example.test`. Seul l’en-tête HTTP change, la connexion reste locale.
+
 Le premier test utilise les identifiants de démonstration et vérifie l’authentification, les schémas, les deux prompts, les ressources de contexte et d’aide, la recherche en français et les limites de pagination. Il accepte les deux modes de lecture. Le second laisse des objets fictifs dans la base de démo et requiert les écritures. Il teste notamment les contacts, les stocks, les trois types de documents de vente, les achats, les tâches, les tickets et l’agenda. Il ne valide aucun paiement et ne transmet aucun message.
 
 La cible est limitée à 127.0.0.1. Utiliser `--port` si le port local diffère de 8080. Le script d’initialisation réserve les écritures à cette démo en les activant explicitement. Les relances restent désactivées. Ne jamais utiliser un volume de production dans cette démo.

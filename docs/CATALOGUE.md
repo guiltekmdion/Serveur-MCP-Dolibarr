@@ -1,4 +1,4 @@
-# Catalogue MCP 1.4.0
+# Catalogue MCP 1.4.1
 
 Schémas extraits de `tools/list` sur Dolibarr 24.0.4 avec tous les domaines de la démo, la comptabilité, les écritures, les relances et les deux options de fichiers activés. Le maximum est de 100 outils, dont 52 lectures et 48 écritures. Le catalogue réel dépend des modules, des droits et des réglages de chaque entité.
 

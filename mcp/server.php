@@ -5,6 +5,8 @@
  */
 
 use Mcp\Server\Server;
+use Mcp\Server\Transport\Http\Middleware\CorsMiddleware;
+use Mcp\Server\Transport\Http\Middleware\DnsRebindingProtectionMiddleware;
 use Mcp\Server\Transport\StreamableHttpTransport;
 use Mcp\Server\Session\FileSessionStore;
 use Http\Discovery\Psr17Factory;
@@ -88,9 +90,18 @@ $builder = Server::builder()
 (new \Dolibarr\McpServer\ToolRegistry())->register($builder);
 $server = $builder->build();
 
-// --- Transport Streamable HTTP a partir des superglobales ---
+// Le SDK limite les hôtes à la boucle locale par défaut. Utiliser l'URL de
+// conf.php, jamais Host, X-Forwarded-Host ou une URL déduite de la requête.
+$host = parse_url($conf->file->dol_main_url_root, PHP_URL_HOST);
+if (!is_string($host) || $host === '' || str_contains($host, '*')) {
+    http_response_code(503);
+    exit;
+}
+$localHosts = ['localhost', '127.0.0.1', '[::1]'];
+$allowedHosts = in_array(strtolower($host), $localHosts, true) ? $localHosts : [$host];
 $transport = new StreamableHttpTransport(
-    (new Psr17Factory())->createServerRequestFromGlobals()
+    (new Psr17Factory())->createServerRequestFromGlobals(),
+    middleware: [new CorsMiddleware(), new DnsRebindingProtectionMiddleware(allowedHosts: $allowedHosts)]
 );
 
 $result = $server->run($transport);

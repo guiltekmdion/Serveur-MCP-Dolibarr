@@ -8,6 +8,7 @@ import uuid
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--port", type=int, default=8080)
+parser.add_argument("--host", help="Hôte configuré dans la démo, connexion toujours limitée à 127.0.0.1")
 parser.add_argument("--write-demo", action="store_true", help="Crée des données fictives dans la démo")
 args = parser.parse_args()
 endpoint = f"http://127.0.0.1:{args.port}/custom/mcpserver/mcp/server.php"
@@ -27,11 +28,15 @@ token = uuid.uuid4().hex[:10]
 tested = set()
 
 
-def rpc(method, key="demo-mcp-key-123", **params):
+def rpc(method, key="demo-mcp-key-123", *, host=None, origin=None, **params):
     headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json",
                "Mcp-Method": method, "MCP-Protocol-Version": version}
     if key:
         headers["DOLAPIKEY"] = key
+    if host or args.host:
+        headers["Host"] = host or args.host
+    if origin:
+        headers["Origin"] = origin
     if "name" in params or "uri" in params:
         headers["Mcp-Name"] = params.get("name") or params["uri"]
     params["_meta"] = {"io.modelcontextprotocol/protocolVersion": version,
@@ -52,13 +57,14 @@ def call(tool, reject=False, **values):
 
 
 def smoke():
-    for key, code in [("", 401), ("bad-key", 403)]:
+    for options, code in [({"key": ""}, 401), ({"key": "bad-key"}, 403),
+                          ({"host": "other.invalid"}, 403), ({"origin": "https://other.invalid"}, 403)]:
         try:
-            rpc("tools/list", key)
+            rpc("tools/list", **options)
         except urllib.error.HTTPError as err:
             assert err.code == code
         else:
-            raise AssertionError("Authentification non vérifiée")
+            raise AssertionError("Requête non autorisée acceptée")
     info = call("server_info")
     page = rpc("tools/list")
     tools = page["tools"]
