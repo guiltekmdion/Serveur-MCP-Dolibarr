@@ -1,0 +1,147 @@
+<?php
+
+namespace Dolibarr\McpServer;
+
+use Mcp\Server\Exception\ToolCallException;
+
+/** Garde commune. Les noms de colonnes et requêtes viennent exclusivement du module. */
+final class Access
+{
+    public const VERSION = "1.2.0";
+
+    public static function check(string $module, string $right, ?string $subright = null): void
+    {
+        global $user;
+        $enabled = match ($module) {
+            'produit' => isModEnabled('product'),
+            'user' => true, // module système
+            'fournisseur' => isModEnabled($right === 'commande' ? 'supplier_order' : 'supplier_invoice'),
+            default => isModEnabled($module),
+        };
+        if (!$enabled || !empty($user->socid) || !$user->hasRight($module, $right, $subright ?? '')) {
+            throw new ToolCallException('Module indisponible ou permission refusée.');
+        }
+        if (!in_array($subright ?? $right, ['lire', 'read', 'readall', 'voir', 'show'], true)) {
+            self::write();
+        }
+    }
+
+    public static function write(): void
+    {
+        if (getDolGlobalString('MCPSERVER_READONLY', '1')) {
+            throw new ToolCallException('Serveur MCP en lecture seule.');
+        }
+    }
+
+    public static function id(int $id): int
+    {
+        if ($id < 1) {
+            throw new ToolCallException('Identifiant positif requis.');
+        }
+        return $id;
+    }
+
+    public static function date(string $iso): int
+    {
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $iso, $m) || !checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            throw new ToolCallException('Date attendue au format AAAA-MM-JJ.');
+        }
+        $stamp = dol_mktime(12, 0, 0, (int) $m[2], (int) $m[3], (int) $m[1]);
+        if (!is_int($stamp)) {
+            throw new ToolCallException('Date hors limites.');
+        }
+        return $stamp;
+    }
+
+    public static function text(string $value, int $max = 255): string
+    {
+        $value = trim($value);
+        if ($value === '' || strlen($value) > $max || str_contains($value, "\0") || strip_tags($value) !== $value) {
+            throw new ToolCallException('Texte vide, trop long ou contenant des balises.');
+        }
+        return $value;
+    }
+
+    public static function email(string $value): string
+    {
+        if (!filter_var($value, FILTER_VALIDATE_EMAIL)) {
+            throw new ToolCallException('Adresse électronique invalide.');
+        }
+        return $value;
+    }
+
+    public static function like(string $query): string
+    {
+        global $db;
+        return "'%".$db->escape($db->escapeforlike(self::text($query, 128)))."%'";
+    }
+
+    /** Le périmètre commercial est vérifié même sur une lecture par identifiant. */
+    public static function scope(string $column, bool $allowUnlinked = false): string
+    {
+        global $user;
+        if (!empty($user->socid)) {
+            return " AND ".$column." = ".self::id((int) $user->socid);
+        }
+        if ($user->hasRight('societe', 'client', 'voir')) {
+            return '';
+        }
+        return " AND (".($allowUnlinked ? $column." IS NULL OR " : "").$column." IN (SELECT sc.fk_soc FROM ".MAIN_DB_PREFIX
+            ."societe_commerciaux sc WHERE sc.fk_user = ".self::id((int) $user->id)."))";
+    }
+
+    public static function party(int $id): void
+    {
+        global $user;
+        if (!isModEnabled('societe') || !$user->hasRight('societe', 'lire')) {
+            throw new ToolCallException('Lecture des tiers refusée.');
+        }
+        self::one("SELECT s.rowid FROM ".MAIN_DB_PREFIX."societe s WHERE s.rowid = ".self::id($id)
+            ." AND s.entity IN (".getEntity('societe').")".self::scope('s.rowid'));
+    }
+
+    /** @return array{count:int,rows:list<array<string,mixed>>} */
+    public static function rows(string $sql, int $limit = 25, int $offset = 0): array
+    {
+        global $db;
+        if ($limit < 1 || $limit > 100 || $offset < 0) {
+            throw new ToolCallException('Limite de 1 à 100 et décalage positif ou nul requis.');
+        }
+        $result = $db->query($sql.$db->plimit($limit, $offset));
+        if (!$result || $result === true) {
+            throw new ToolCallException('Lecture impossible. Consulter le journal Dolibarr.');
+        }
+        $rows = [];
+        while ($record = $db->fetch_object($result)) {
+            $rows[] = get_object_vars($record);
+        }
+        $db->free($result);
+        return ['count' => count($rows), 'rows' => $rows];
+    }
+
+    /** @return array<string,mixed> */
+    public static function one(string $sql): array
+    {
+        return self::rows($sql, 1)['rows'][0] ?? throw new ToolCallException('Objet introuvable ou accès refusé.');
+    }
+
+    /** @param callable():int $operation */
+    public static function transaction(callable $operation): int
+    {
+        global $db;
+        self::write();
+        if (!$db->begin()) {
+            throw new ToolCallException('Transaction indisponible.');
+        }
+        try {
+            $id = $operation();
+            if ($id <= 0 || !$db->commit()) {
+                throw new ToolCallException('Enregistrement impossible.');
+            }
+            return $id;
+        } catch (\Throwable $e) {
+            $db->rollback();
+            throw $e;
+        }
+    }
+}

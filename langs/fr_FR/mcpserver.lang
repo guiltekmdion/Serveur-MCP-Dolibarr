@@ -6,3 +6,5 @@ McpServerEndpoint=URL de l'endpoint MCP
 McpServerEnabled=Activer l'endpoint MCP
 McpServerApiKeyHint=Chaque utilisateur doit generer une cle API (DOLAPIKEY) dans sa fiche et recevoir la permission "Acceder au serveur MCP".
 Permission500101=Acceder au serveur MCP (utiliser l'API MCP)
+McpServerReadOnly=Lecture seule (bloquer toutes les écritures MCP)
+McpServerAllowEmail=Autoriser les relances de devis par e-mail après confirmation

@@ -40,7 +40,8 @@ services:
       DOLI_INIT_DEMO: "1"
       DOLI_COMPANY_NAME: "Demo MCP"
       DOLI_COMPANY_COUNTRYCODE: "FR"
-      DOLI_MODULES: "Societe,Facture,Stock"
+      MCPSERVER_DEMO: "1"
+      DOLI_ENABLE_MODULES: "Societe,Product,Service,Propale,Commande,Facture,Stock,Fournisseur,Projet,Agenda,Ticket,Contrat,Banque,Expedition,ExpenseReport,Ficheinter,Categorie,Adherent,Holiday,MultiCurrency"
     ports:
       - "127.0.0.1:8080:80"
     volumes:

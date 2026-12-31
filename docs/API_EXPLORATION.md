@@ -1,3 +1,5 @@
+> Document historique de la version TypeScript. Pour le serveur PHP, consulter le [catalogue réel](CATALOGUE.md) et la [couverture fonctionnelle](AUDIT-MCP.md).
+
 # Exploration de l'API Dolibarr
 
 Ce document recense les modules et fonctionnalités de l'API Dolibarr qui ont été identifiés comme pertinents pour une future intégration dans le serveur MCP, suite à l'analyse de la documentation et de la structure de l'API.

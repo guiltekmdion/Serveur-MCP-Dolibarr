@@ -6,3 +6,5 @@ McpServerEndpoint=MCP endpoint URL
 McpServerEnabled=Enable MCP endpoint
 McpServerApiKeyHint=Each user must generate an API key (DOLAPIKEY) in their user card and be granted the "Access the MCP server" permission.
 Permission500101=Access the MCP server (use the MCP API)
+McpServerReadOnly=Read only (block all MCP writes)
+McpServerAllowEmail=Allow confirmed proposal reminders by email
