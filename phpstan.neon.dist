@@ -15,6 +15,19 @@ parameters:
         - ../../user
         - ../../compta
         - ../../blockedlog/lib
+        - ../../comm
+        - ../../commande
+        - ../../product
+        - ../../projet
+        - ../../ticket
+        - ../../fichinter
+        - ../../contact
+        - ../../contrat
+        - ../../expedition
+        - ../../fourn
+        - ../../expensereport
+        - ../../categories
+        - ../../adherents
     treatPhpDocTypesAsCertain: false
     reportUnmatchedIgnoredErrors: false
     ignoreErrors:

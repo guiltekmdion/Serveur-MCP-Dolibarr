@@ -2,6 +2,8 @@
 
 namespace Dolibarr\McpServer\Tools;
 
+use Mcp\Server\Exception\ToolCallException;
+use Dolibarr\McpServer\Access;
 use Mcp\Server\Capability\Attribute\McpTool;
 
 require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
@@ -23,8 +25,12 @@ class ThirdPartyTools
     private function requireRight(string $module, string $perm): void
     {
         global $user;
-        if (empty($user->hasRight($module, $perm))) {
-            throw new \RuntimeException(sprintf('Permission refusee: %s->%s', $module, $perm));
+        if ($perm !== 'lire') {
+            Access::check($module, $perm);
+            return;
+        }
+        if (!isModEnabled($module) || !$user->hasRight($module, $perm)) {
+            throw new ToolCallException(sprintf('Permission refusee: %s->%s', $module, $perm));
         }
     }
 
@@ -37,29 +43,7 @@ class ThirdPartyTools
      */
     private function assertAccess(\Societe $obj): void
     {
-        global $user;
-        $allowed = array_map('intval', explode(',', getEntity('societe')));
-        if (!in_array((int) $obj->entity, $allowed, true)) {
-            throw new \RuntimeException('Tiers hors entite autorisee: '.((int) $obj->id));
-        }
-        if (!empty($user->socid) && (int) $obj->id !== (int) $user->socid) {
-            throw new \RuntimeException('Acces refuse a ce tiers');
-        }
-    }
-
-    /**
-     * Construit un message d'erreur a partir de $obj->error ou $obj->errors.
-     *
-     * @param \Societe $obj Tiers
-     * @return string Message d'erreur non vide si possible
-     */
-    private function errMsg(\Societe $obj): string
-    {
-        $msg = $obj->error;
-        if (empty($msg) && !empty($obj->errors)) {
-            $msg = implode(', ', (array) $obj->errors);
-        }
-        return $msg !== '' ? $msg : 'erreur inconnue';
+        Access::party((int) $obj->id);
     }
 
     /**
@@ -69,24 +53,29 @@ class ThirdPartyTools
      * @param int $offset Decalage de pagination
      * @return array<string, mixed> Liste des tiers
      */
-    #[McpTool(name: 'thirdparty_list', description: 'Lister les tiers Dolibarr (clients, prospects, fournisseurs).')]
-    public function list(int $limit = 25, int $offset = 0): array
+    #[McpTool(name: 'thirdparty_list', description: 'Lister ou rechercher les tiers par nom, e-mail, code ou SIREN (query).')]
+    public function list(int $limit = 25, int $offset = 0, ?string $query = null): array
     {
         global $db, $user;
         $this->requireRight('societe', 'lire');
 
+        if ($limit < 1 || $limit > 100 || $offset < 0) {
+            throw new ToolCallException('Pagination invalide.');
+        }
         $sql = "SELECT rowid, nom, code_client, code_fournisseur, email, phone, town, status";
         $sql .= " FROM ".MAIN_DB_PREFIX."societe";
         $sql .= " WHERE entity IN (".getEntity('societe').")";
-        if (!empty($user->socid)) {
-            $sql .= " AND rowid = ".((int) $user->socid);
+        $sql .= Access::scope('rowid');
+        if ($query !== null) {
+            $like = Access::like($query);
+            $sql .= " AND (nom LIKE $like OR email LIKE $like OR code_client LIKE $like OR code_fournisseur LIKE $like OR siren LIKE $like)";
         }
-        $sql .= $db->order('nom', 'ASC');
+        $sql .= " ORDER BY nom, rowid";
         $sql .= $db->plimit((int) $limit, (int) $offset);
 
         $resql = $db->query($sql);
         if (!$resql) {
-            throw new \RuntimeException('Erreur SQL: '.$db->lasterror());
+            throw new ToolCallException('Lecture des tiers impossible.');
         }
         $rows = array();
         while ($obj = $db->fetch_object($resql)) {
@@ -101,6 +90,7 @@ class ThirdPartyTools
                 'status' => (int) $obj->status,
             );
         }
+        $db->free($resql);
         return array('count' => count($rows), 'rows' => $rows);
     }
 
@@ -110,15 +100,15 @@ class ThirdPartyTools
      * @param int $id Identifiant du tiers
      * @return array<string, mixed> Donnees du tiers
      */
-    #[McpTool(name: 'thirdparty_get', description: 'Recuperer un tiers Dolibarr par son id.')]
+    #[McpTool(name: 'thirdparty_get', description: 'Consulter un tiers par son identifiant.')]
     public function get(int $id): array
     {
         global $db, $user;
         $this->requireRight('societe', 'lire');
 
         $obj = new \Societe($db);
-        if ($obj->fetch($id) <= 0) {
-            throw new \RuntimeException('Tiers introuvable: '.$id);
+        if ($obj->fetch(Access::id($id)) <= 0) {
+            throw new ToolCallException('Tiers introuvable: '.$id);
         }
         $this->assertAccess($obj);
 
@@ -146,18 +136,22 @@ class ThirdPartyTools
      * @param int         $fournisseur 1=fournisseur, 0=non
      * @return array<string, mixed> Identifiant cree
      */
-    #[McpTool(name: 'thirdparty_create', description: 'Creer un tiers Dolibarr.')]
-    public function create(string $name, ?string $email = null, int $client = 1, int $fournisseur = 0): array
+    #[McpTool(name: 'thirdparty_create', description: 'Créer un tiers. client vaut 0 (aucun), 1 (client), 2 (prospect) ou 3 (les deux). fournisseur vaut 0 ou 1.')]
+    public function create(string $name, ?string $email = null, int $client = 1, int $fournisseur = 0, ?string $address = null, ?string $zip = null, ?string $town = null, ?string $phone = null): array
     {
         global $db, $user;
         $this->requireRight('societe', 'creer');
 
         if ($client < 0 || $client > 3 || $fournisseur < 0 || $fournisseur > 1) {
-            throw new \InvalidArgumentException("Valeurs attendues : client de 0 à 3, fournisseur de 0 à 1.");
+            throw new ToolCallException("Valeurs attendues : client de 0 à 3, fournisseur de 0 à 1.");
         }
         $obj = new \Societe($db);
-        $obj->name = $name;
-        $obj->email = (string) $email;
+        $obj->name = Access::text($name, 128);
+        $obj->email = $email === null ? '' : Access::email($email);
+        $obj->address = $address === null ? '' : Access::text($address);
+        $obj->zip = $zip === null ? '' : Access::text($zip, 25);
+        $obj->town = $town === null ? '' : Access::text($town, 50);
+        $obj->phone = $phone === null ? '' : Access::text($phone, 30);
         $obj->client = $client;
         $obj->fournisseur = $fournisseur;
         // Demande l'auto-generation des codes (sinon ErrorCustomerCodeRequired selon la config).
@@ -170,7 +164,7 @@ class ThirdPartyTools
 
         $id = $obj->create($user);
         if ($id <= 0) {
-            throw new \RuntimeException('Echec creation: '.$this->errMsg($obj));
+            throw new ToolCallException('Echec creation.');
         }
         return array('id' => (int) $id);
     }
@@ -183,26 +177,29 @@ class ThirdPartyTools
      * @param string|null $email Nouvel email (optionnel)
      * @return array<string, mixed> Statut
      */
-    #[McpTool(name: 'thirdparty_update', description: 'Mettre a jour un tiers Dolibarr.')]
+    #[McpTool(name: 'thirdparty_update', description: 'Modifier le nom ou l’adresse électronique du tiers.')]
     public function update(int $id, ?string $name = null, ?string $email = null): array
     {
         global $db, $user;
         $this->requireRight('societe', 'creer');
 
         $obj = new \Societe($db);
-        if ($obj->fetch($id) <= 0) {
-            throw new \RuntimeException('Tiers introuvable: '.$id);
+        if ($obj->fetch(Access::id($id)) <= 0) {
+            throw new ToolCallException('Tiers introuvable: '.$id);
         }
         $this->assertAccess($obj);
 
+        if ($name === null && $email === null) {
+            throw new ToolCallException('Modification vide.');
+        }
         if ($name !== null) {
-            $obj->name = $name;
+            $obj->name = Access::text($name, 128);
         }
         if ($email !== null) {
-            $obj->email = $email;
+            $obj->email = Access::email($email);
         }
         if ($obj->update($id, $user) <= 0) {
-            throw new \RuntimeException('Echec mise a jour: '.$this->errMsg($obj));
+            throw new ToolCallException('Echec mise a jour.');
         }
         return array('id' => (int) $id, 'updated' => true);
     }
@@ -213,20 +210,20 @@ class ThirdPartyTools
      * @param int $id Identifiant du tiers
      * @return array<string, mixed> Statut
      */
-    #[McpTool(name: 'thirdparty_delete', description: 'Supprimer un tiers Dolibarr.')]
+    #[McpTool(name: 'thirdparty_delete', description: 'Supprimer un tiers après accord explicite de l’utilisateur.')]
     public function delete(int $id): array
     {
         global $db, $user;
         $this->requireRight('societe', 'supprimer');
 
         $obj = new \Societe($db);
-        if ($obj->fetch($id) <= 0) {
-            throw new \RuntimeException('Tiers introuvable: '.$id);
+        if ($obj->fetch(Access::id($id)) <= 0) {
+            throw new ToolCallException('Tiers introuvable: '.$id);
         }
         $this->assertAccess($obj);
 
         if ($obj->delete($id, $user) <= 0) {
-            throw new \RuntimeException('Echec suppression: '.$this->errMsg($obj));
+            throw new ToolCallException('Echec suppression.');
         }
         return array('id' => (int) $id, 'deleted' => true);
     }

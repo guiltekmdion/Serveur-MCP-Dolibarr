@@ -1,3 +1,5 @@
+> Document historique de la version TypeScript. Pour le serveur PHP, consulter le [catalogue réel](CATALOGUE.md) et la [couverture fonctionnelle](AUDIT-MCP.md).
+
 # Compatibilité MCP et Alternatives - Guide complet
 
 ## ⚠️ Point important : MCP est spécifique à Anthropic (Claude)

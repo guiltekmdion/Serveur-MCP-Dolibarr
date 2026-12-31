@@ -18,3 +18,4 @@ if (!defined('DOL_MAIN_URL_ROOT')) {
 if (!defined('MAIN_DB_PREFIX')) {
     define('MAIN_DB_PREFIX', 'llx_');
 }
+if (!defined('DOL_VERSION')) { define('DOL_VERSION', '24.0.4'); }

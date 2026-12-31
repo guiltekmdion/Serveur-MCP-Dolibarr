@@ -29,16 +29,22 @@ if (empty($user->admin)) {
 
 $action = GETPOST('action', 'aZ09');
 
-if ($action == 'setenabled') {
-    $value = GETPOSTINT('value');
-    dolibarr_set_const($db, 'MCPSERVER_ENABLED', $value, 'chaine', 0, '', $conf->entity);
-    setEventMessages($langs->trans("RecordModifiedSuccessfully"), null, 'mesgs');
+$switches = [
+    'setenabled' => ['MCPSERVER_ENABLED', 'McpServerEnabled'],
+    'setreadonly' => ['MCPSERVER_READONLY', 'McpServerReadOnly'],
+    'setemail' => ['MCPSERVER_ALLOW_EMAIL', 'McpServerAllowEmail'],
+];
+if (isset($switches[$action]) && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $value = GETPOSTINT('value') === 1 ? 1 : 0;
+    $ok = dolibarr_set_const($db, $switches[$action][0], $value, 'chaine', 0, '', $conf->entity);
+    if ($ok > 0) {
+        setEventMessages($langs->trans("RecordModifiedSuccessfully"), null, 'mesgs');
+    } else {
+        setEventMessages($langs->trans("Error"), null, 'errors');
+    }
 }
 
 $endpoint = DOL_MAIN_URL_ROOT.'/custom/mcpserver/mcp/server.php';
-$enabled = !empty(getDolGlobalString('MCPSERVER_ENABLED'));
-$selfurl = (isset($_SERVER["PHP_SELF"]) && is_string($_SERVER["PHP_SELF"])) ? $_SERVER["PHP_SELF"] : '';
-
 llxHeader('', $langs->trans("McpServerSetup"));
 
 $head = mcpserverAdminPrepareHead();
@@ -47,14 +53,15 @@ print dol_get_fiche_head($head, 'settings', $langs->trans("McpServerSetup"), -1,
 print '<table class="noborder centpercent">';
 print '<tr class="liste_titre"><td>'.$langs->trans("Parameter").'</td><td>'.$langs->trans("Value").'</td></tr>';
 
-// Activation endpoint
-print '<tr class="oddeven"><td>'.$langs->trans("McpServerEnabled").'</td><td>';
-if ($enabled) {
-    print '<a href="'.$selfurl.'?action=setenabled&token='.newToken().'&value=0">'.img_picto($langs->trans("Enabled"), 'switch_on').'</a>';
-} else {
-    print '<a href="'.$selfurl.'?action=setenabled&token='.newToken().'&value=1">'.img_picto($langs->trans("Disabled"), 'switch_off').'</a>';
+foreach ($switches as $command => [$constant, $label]) {
+    $enabled = !empty(getDolGlobalString($constant, $constant === 'MCPSERVER_READONLY' ? '1' : '0'));
+    print '<tr class="oddeven"><td>'.$langs->trans($label).'</td><td>';
+    print '<form method="post"><input type="hidden" name="token" value="'.newToken().'">';
+    print '<input type="hidden" name="action" value="'.$command.'">';
+    print '<button type="submit" class="button" name="value" value="'.($enabled ? '0' : '1').'">';
+    print $enabled ? img_picto($langs->trans('Enabled'), 'switch_on') : img_picto($langs->trans('Disabled'), 'switch_off');
+    print '</button></form></td></tr>';
 }
-print '</td></tr>';
 
 // URL endpoint
 print '<tr class="oddeven"><td>'.$langs->trans("McpServerEndpoint").'</td><td><code>'.dol_escape_htmltag($endpoint).'</code></td></tr>';

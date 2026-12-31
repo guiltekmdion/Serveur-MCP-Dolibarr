@@ -1,3 +1,5 @@
+> Ces scénarios définissent la cible produit. Les [conditions et limites de chaque parcours](AUDIT-MCP.md) précisent quelles demandes préparent un brouillon ou nécessitent une confirmation.
+
 # 50 Cas d'Usage pour l'Agent Dolibarr MCP
 
 Voici une liste de 50 actions concrètes que vous pouvez demander à votre agent IA connecté à Dolibarr via ce serveur MCP.

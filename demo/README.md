@@ -44,3 +44,16 @@ Résultat attendu : `[OK] No errors`.
 ```bash
 docker compose down -v
 ```
+
+## Tests HTTP reproductibles
+
+Dans le dossier de la démo, avec Python 3 et le serveur démarré, exécuter les commandes suivantes.
+
+```bash
+python3 ../dev/integration.py
+python3 ../dev/integration.py --write-demo
+```
+
+Le premier test utilise les identifiants de démonstration et vérifie l’authentification, les schémas, les deux prompts, la ressource et les limites de pagination. Il accepte les deux modes de lecture. Le second laisse des objets fictifs dans la base de démo et requiert les écritures. Il teste notamment les contacts, les stocks, les trois types de documents de vente, les achats, les tâches, les tickets et l’agenda. Il ne valide aucun paiement et ne transmet aucun message.
+
+La cible est limitée à 127.0.0.1. Utiliser `--port` si le port local diffère de 8080. Le script d’initialisation réserve les écritures à cette démo en les activant explicitement. Les relances restent désactivées. Ne jamais utiliser un volume de production dans cette démo.

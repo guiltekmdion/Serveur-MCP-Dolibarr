@@ -1,3 +1,5 @@
+> Document historique de la version TypeScript. Pour le serveur PHP, consulter le [catalogue réel](CATALOGUE.md) et la [couverture fonctionnelle](AUDIT-MCP.md).
+
 # Outils MCP Disponibles
 
 Le serveur MCP Dolibarr expose les outils suivants pour interagir avec votre instance Dolibarr.
