@@ -438,11 +438,14 @@ final class SalesTools
     }
 
     /** @return array<string,int> */
-    #[McpTool(name: 'invoice_from_order', description: 'Créer une facture client brouillon pour toute une commande validée, non facturée et sans facture liée.')]
-    public function fromOrder(int $order_id): array
+    #[McpTool(name: 'invoice_from_order', description: 'Facturer la commande ENTIÈRE en brouillon. Si une expédition est validée, exiger un accord explicite via confirm_full_order. Pour les seuls articles expédiés utiliser shipment_billing_preview.')]
+    public function fromOrder(int $order_id, bool $confirm_full_order = false): array
     {
         Access::check('facture', 'creer');
-        $invoiceId = Access::transaction(function () use ($order_id): int {
+        if (getDolGlobalInt('WORKFLOW_DISABLE_CREATE_INVOICE_FROM_ORDER')) {
+            throw new ToolCallException('La facturation à partir de la commande est désactivée.');
+        }
+        $invoiceId = Access::transaction(function () use ($order_id, $confirm_full_order): int {
             global $db, $user;
             $source = $this->lock('order', $order_id);
             if (!$source instanceof \Commande || (int) $source->status < \Commande::STATUS_VALIDATED || $source->billed || !$source->lines) {
@@ -452,6 +455,21 @@ final class SalesTools
                 throw new ToolCallException('Facturer la commande en devise étrangère dans Dolibarr.');
             }
             $this->ensureUnlinked('commande', $order_id, 'facture');
+            // Une liaison manuelle peut exister dans les deux sens et uniquement sur le bon.
+            $sql = 'SELECT MAX(e.fk_statut) AS status, MAX(e.billed) AS billed, COUNT(f.rowid) AS invoices'
+                .' FROM '.MAIN_DB_PREFIX.'element_element l JOIN '.MAIN_DB_PREFIX.'expedition e'
+                ." ON (l.sourcetype = 'commande' AND l.fk_source = ".$order_id." AND l.targettype = 'shipping' AND e.rowid = l.fk_target)"
+                ." OR (l.targettype = 'commande' AND l.fk_target = ".$order_id." AND l.sourcetype = 'shipping' AND e.rowid = l.fk_source)"
+                .' LEFT JOIN '.MAIN_DB_PREFIX."element_element f ON (f.sourcetype = 'shipping' AND f.fk_source = e.rowid AND f.targettype = 'facture')"
+                ." OR (f.targettype = 'shipping' AND f.fk_target = e.rowid AND f.sourcetype = 'facture')"
+                .' WHERE e.entity = '.(int) $source->entity;
+            $shipment = Access::one($sql);
+            if ($shipment['billed'] || $shipment['invoices']) {
+                throw new ToolCallException('Une expédition est déjà facturée ou liée à une facture.');
+            }
+            if (is_numeric($shipment['status']) && $shipment['status'] > 0 && !$confirm_full_order) {
+                throw new ToolCallException('Expédition existante. Utiliser shipment_billing_preview ou confirmer explicitement la facturation intégrale.');
+            }
             $invoice = new \Facture($db);
             // createFromOrder renvoie un code de succès, pas l'identifiant.
             if ($invoice->createFromOrder($source, $user) <= 0) {
@@ -498,7 +516,11 @@ final class SalesTools
                 || ($kind === 'invoice' && getDolGlobalString('STOCK_CALCULATE_ON_BILL')))) {
                 throw new ToolCallException('Mouvement de stock automatique, valider dans Dolibarr.');
             }
-            return $doc instanceof \Facture ? $doc->validate($user) : $doc->valid($user);
+            if ($doc instanceof \Facture) {
+                (new ShipmentBillingTools())->checkBeforeValidation($doc);
+                return $doc->validate($user);
+            }
+            return $doc->valid($user);
         });
         return ['id' => $id, 'validated' => true];
     }

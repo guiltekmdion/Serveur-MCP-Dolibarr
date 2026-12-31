@@ -1,6 +1,6 @@
 # Audit fonctionnel du serveur MCP Dolibarr
 
-> Cet audit décrit la version 1.2. Pour les évolutions de la 1.3, consulter le [rapprochement avec l’API 24.0.4](API-24.md) et le [catalogue actuel](CATALOGUE.md). Les limites indiquées ci-dessous sont celles de la version auditée.
+> Cet audit décrit la version 1.2. Pour les évolutions jusqu’à la 1.4, consulter le [rapprochement avec l’API 24.0.4](API-24.md) et le [catalogue actuel](CATALOGUE.md). Les limites indiquées ci-dessous sont celles de la version auditée.
 
 Audit du 31 décembre 2026 sur la branche principale après la fusion de la PR 3, commit `70f44c1`. Le périmètre de développement retenu pour la version 1.2 est celui des [50 demandes métier](50-USE-CASES.md) et du catalogue historique [03-tools](03-tools.md). Les références REST regroupent davantage de fonctions et restent une source d'idées.
 

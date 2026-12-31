@@ -7,7 +7,7 @@ use Mcp\Server\Exception\ToolCallException;
 /** Garde commune. Les noms de colonnes et requêtes viennent exclusivement du module. */
 final class Access
 {
-    public const VERSION = "1.3.0";
+    public const VERSION = "1.4.0";
 
     public static function can(string $module, string $right, ?string $subright = null): bool
     {
@@ -106,13 +106,13 @@ final class Access
     }
 
     /** @return array{count:int,rows:list<array<string,mixed>>} */
-    public static function rows(string $sql, int $limit = 25, int $offset = 0): array
+    public static function rows(string $sql, int $limit = 25, int $offset = 0, bool $forUpdate = false): array
     {
         global $db;
         if ($limit < 1 || $limit > 100 || $offset < 0) {
             throw new ToolCallException('Limite de 1 à 100 et décalage positif ou nul requis.');
         }
-        $result = $db->query($sql.$db->plimit($limit, $offset));
+        $result = $db->query($sql.$db->plimit($limit, $offset).($forUpdate ? ' FOR UPDATE' : ''));
         if (!$result || $result === true) {
             throw new ToolCallException('Lecture impossible. Consulter le journal Dolibarr.');
         }

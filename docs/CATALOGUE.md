@@ -1,6 +1,6 @@
-# Catalogue MCP 1.3.0
+# Catalogue MCP 1.4.0
 
-Schémas extraits de `tools/list` sur Dolibarr 24.0.4 avec tous les domaines de la démo, la comptabilité, les écritures, les relances et les deux options de fichiers activés. Le maximum est de 96 outils, dont 50 lectures et 46 écritures. Le catalogue réel dépend des modules, des droits et des réglages de chaque entité.
+Schémas extraits de `tools/list` sur Dolibarr 24.0.4 avec tous les domaines de la démo, la comptabilité, les écritures, les relances et les deux options de fichiers activés. Le maximum est de 100 outils, dont 52 lectures et 48 écritures. Le catalogue réel dépend des modules, des droits et des réglages de chaque entité.
 
 Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les dates suivent le format AAAA-MM-JJ. Pour les types et valeurs par défaut, consulter le schéma JSON retourné par le serveur. Voir aussi les [parcours et limites de l’API](API-24.md).
 
@@ -24,7 +24,7 @@ Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les 
 | `contact_update` | Écriture | **`id`**, `email`, `phone`, `mobile` | Modifier les coordonnées professionnelles d’un contact. |
 | `contact_delete` | Écriture | **`id`**, **`confirm_lastname`** | Supprimer un contact après confirmation de son nom de famille exact. |
 
-## Devis, commandes et factures clients (18)
+## Devis, commandes et factures clients (19)
 
 | Outil | Accès | Paramètres | Effet |
 |---|---|---|---|
@@ -44,7 +44,8 @@ Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les 
 | `invoice_add_line` | Écriture | **`id`**, **`description`**, **`quantity`**, `unit_price_ht`, `vat_rate`, `product_id`, `service` | Ajouter une ligne à une facture client brouillon, prix unitaire HT et TVA en pourcentage. Sur produit, prix HT omis avec remise client selon product_sell_price, TVA omise selon le tiers. Sinon service libre par défaut. |
 | `sales_remove_line` | Écriture | **`kind`**, **`id`**, **`line_id`** | Supprimer une ligne simple d’un brouillon client. Indiquer kind (proposal, order ou invoice), id du document et line_id à supprimer. |
 | `order_from_proposal` | Écriture | **`proposal_id`** | Créer une commande brouillon liée à un devis déjà signé. Refuse une deuxième conversion. |
-| `invoice_from_order` | Écriture | **`order_id`** | Créer une facture client brouillon pour toute une commande validée, non facturée et sans facture liée. |
+| `invoice_from_order` | Écriture | **`order_id`**, `confirm_full_order` | Facturer la commande ENTIÈRE en brouillon. Si une expédition est validée, exiger un accord explicite via confirm_full_order. Pour les seuls articles expédiés utiliser shipment_billing_preview. |
+| `invoice_from_shipment` | Écriture | **`shipment_id`**, **`expected_ref`**, **`expected_total_ttc`** | Créer un brouillon pour cette seule expédition, après accord sur sa référence et son TTC lus avec shipment_billing_preview. Aucune validation ni facturation du reliquat. |
 | `sales_validate` | Écriture | **`kind`**, **`id`**, **`expected_ref`**, **`expected_total_ttc`** | Valider définitivement un brouillon client après accord explicite. kind vaut proposal, order ou invoice. Confirmer la référence actuelle et le montant TTC attendu. |
 
 ## Produits, services et stocks (12)
@@ -64,16 +65,18 @@ Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les 
 | `stock_movement_list` | Lecture | `product_id`, `warehouse_id`, `from`, `until`, `limit`, `offset` | Historique des mouvements avec auteur, dates AAAA-MM-JJ incluses. |
 | `stock_movement_create` | Écriture | **`product_id`**, **`warehouse_id`**, **`quantity`**, **`label`**, **`confirm_ref`**, `batch_id` | Correction manuelle par quantité signée (+ entrée, − sortie). Confirmer la référence produit. Pour un lot existant, préciser batch_id obtenu via stock_list avec by_batch=true. Séries uniques exclues. |
 
-## Contrats et expéditions (6)
+## Contrats et expéditions (8)
 
 | Outil | Accès | Paramètres | Effet |
 |---|---|---|---|
 | `contract_list` | Lecture | `thirdparty_id`, `limit`, `offset` | Lister les contrats par tiers, du plus récent au plus ancien. |
 | `contract_get` | Lecture | **`id`**, `limit`, `offset` | Contrat et lignes de service avec statut, tarifs et dates. Pagination appliquée aux lignes. |
 | `contract_create` | Écriture | **`thirdparty_id`**, **`description`**, **`unit_price_ht`**, **`vat_rate`**, **`start`**, `end`, `quantity`, `contract_date`, `signature_user_id`, `followup_user_id` | Créer un contrat brouillon avec une ligne de service HT, TVA en %, dates AAAA-MM-JJ. Les commerciaux de signature et suivi sont par défaut l’utilisateur courant. |
-| `shipment_list` | Lecture | `thirdparty_id`, `limit`, `offset` | Lister les expéditions par tiers, dates et numéros de suivi inclus. |
-| `shipment_get` | Lecture | **`id`**, `limit`, `offset`, `with_batches`, `batch_offset` | Consulter une expédition et ses lignes. Avec with_batches, inclure les lots de l’expédition, paginés séparément avec batch_offset. |
+| `shipment_list` | Lecture | `thirdparty_id`, `limit`, `offset`, `order_id` | Lister les expéditions par tiers ou commande, dates et numéros de suivi inclus. |
+| `shipment_get` | Lecture | **`id`**, `limit`, `offset`, `with_batches`, `batch_offset` | Consulter une expédition, ses lignes, les factures liées accessibles et la règle de déstockage à la validation. Avec with_batches, inclure les lots, paginés séparément avec batch_offset. |
 | `shipment_create` | Écriture | **`order_id`**, **`warehouse_id`**, `delivery_date`, `lines` | Créer un brouillon d’expédition sur un entrepôt. Sans lines, prendre tout le reliquat hors services. Pour une sélection partielle, utiliser les line_id de order_get et les batch_id de stock_list (by_batch) pour les produits suivis. |
+| `shipment_validate` | Écriture | **`id`**, **`expected_ref`** | Valider définitivement un brouillon d’expédition après accord explicite. Confirmer la référence exacte de shipment_get. Dolibarr peut déduire le stock à la validation. Aucun envoi de courriel demandé. |
+| `shipment_billing_preview` | Lecture | **`shipment_id`** | Vérifier la facturation d’une expédition validée ou clôturée et lire les quantités expédiées, prix et totaux de Dolibarr. Aucun brouillon créé. |
 
 ## Achats, trésorerie et frais (16)
 
@@ -137,11 +140,12 @@ Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les 
 | `holiday_list` | Lecture | `from`, `to`, `limit`, `offset` | Mes demandes de congés uniquement, sur une période inclusive AAAA-MM-JJ. |
 | `currency_list` | Lecture | `limit`, `offset` | Lister les devises configurées et le dernier taux enregistré dans Dolibarr avec sa date de synchronisation. |
 
-## Contexte, utilisateurs, documents et relances (8)
+## Contexte, utilisateurs, documents et relances (9)
 
 | Outil | Accès | Paramètres | Effet |
 |---|---|---|---|
 | `server_info` | Lecture | — | Identifier Dolibarr, l’entité, mon utilisateur et la politique d’écriture du module. |
+| `dolibarr_help` | Lecture | `query` | Consulter l’aide locale en français. Saisir un thème, une question simple ou un nom d’outil. Sans recherche, afficher le sommaire accessible. |
 | `user_list` | Lecture | `query`, `limit`, `offset` | Rechercher des utilisateurs internes actifs par nom ou identifiant de connexion. |
 | `document_list` | Lecture | **`kind`**, **`id`**, `limit`, `offset` | Lister les fichiers associés à une vente (kind = proposal, order ou invoice). Métadonnées uniquement. |
 | `document_build` | Écriture | **`kind`**, **`id`**, **`expected_ref`** | Créer le PDF manquant d’une vente validée (proposal, order, invoice) avec le modèle Dolibarr. Vérifier la référence. Refuse tout remplacement. |

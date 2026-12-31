@@ -1,8 +1,8 @@
-# Serveur MCP pour Dolibarr · 1.3.0
+# Serveur MCP pour Dolibarr · 1.4.0
 
 Module PHP natif pour interroger et piloter Dolibarr depuis un client [MCP](https://modelcontextprotocol.io/). Le serveur utilise les classes métier de l’ERP et le [SDK PHP officiel](https://github.com/modelcontextprotocol/php-sdk). Il n’embarque ni agent autonome ni service Node.
 
-**[Opérations avancées et limites de l’API](docs/API-24.md)** · **[Catalogue des 96 outils](docs/CATALOGUE.md)** · **[Audit des 50 cas](docs/AUDIT-MCP.md)** · **[Démo et tests](demo/README.md)**
+**[Opérations avancées et limites de l’API](docs/API-24.md)** · **[Catalogue des 100 outils](docs/CATALOGUE.md)** · **[Audit des 50 cas](docs/AUDIT-MCP.md)** · **[Démo et tests](demo/README.md)**
 
 ## Installation et mise à jour
 
@@ -24,7 +24,13 @@ Pour une mise à jour, remplacer les fichiers du module puis exécuter les deux 
 4. Connecter un client compatible Streamable HTTP à `https://<hôte>/custom/mcpserver/mcp/server.php`. Ajouter le préfixe de l’installation avant `/custom` si nécessaire. Définir l’en-tête secret `DOLAPIKEY` et, pour une entité précise, `DOLAPIENTITY` avec son identifiant positif.
 5. Contrôler `server_info` puis `thirdparty_list` avec `{"limit": 5}`. Vérifier les droits avec un compte restreint avant d’ouvrir les écritures.
 
-**Mise à jour vers la 1.3** — Les noms de la 1.2 restent disponibles. Les arguments inconnus sont refusés. Un serveur déjà ouvert en écriture peut autoriser de nouvelles opérations, dont l’approbation fournisseur et l’enregistrement de règlements partiels. Vérifier les droits du compte et les confirmations du client. Sans réglage, le module démarre en lecture seule. La relance, le téléchargement et le dépôt de PDF sont désactivés séparément par défaut.
+**Mise à jour vers la 1.4** — Les noms de la 1.3 sont conservés. Une entité déjà ouverte en écriture peut désormais autoriser la validation d’expéditions et la création de factures depuis ces expéditions. Vérifier les droits, les règles de déstockage et les automatisations. La lecture seule reste le réglage par défaut. Les relances, le téléchargement et le dépôt de PDF restent désactivés séparément par défaut.
+
+## Obtenir de l’aide dans le client MCP
+
+Demander par exemple « Comment facturer uniquement les trois articles que je viens d’expédier ? » ou « Comment enregistrer un paiement partiel ? ». Le client peut appeler `dolibarr_help` avec une question courte, un thème ou un nom d’outil. Sans argument, il obtient le sommaire. Pour une consultation complète, ouvrir la ressource `dolibarr://help`.
+
+Le guide local contient 28 fiches en français. Chaque fiche donne les étapes dans l’interface de Dolibarr, un point de vigilance et les outils correspondants visibles pour la session. Cette recherche par mots-clés ne consulte aucun service externe et ne lance aucune opération métier. Les libellés de menu peuvent varier selon les modules et la version.
 
 ## Capacités et autorisations
 
@@ -32,10 +38,10 @@ Le serveur filtre les domaines selon les modules actifs et les droits de base. L
 
 | Configuration interne avec tous les domaines actifs et les droits requis | Outils maximum |
 |---|---|
-| Lecture seule, sans téléchargement | 49 |
-| Lecture seule avec téléchargement | 50 |
-| Écritures ouvertes, sans transfert de fichiers ni e-mail | 93 |
-| Écritures, dépôt et téléchargement de fichiers, relances et courrier autorisés | 96 |
+| Lecture seule, sans téléchargement | 51 |
+| Lecture seule avec téléchargement | 52 |
+| Écritures ouvertes, sans transfert de fichiers ni e-mail | 97 |
+| Écritures, dépôt et téléchargement de fichiers, relances et courrier autorisés | 100 |
 
 - La ressource `dolibarr://server/info` décrit le contexte de connexion. Les modèles `customer_brief` et `payment_calendar` préparent une analyse en lecture seule.
 - Les listes utilisent généralement `limit` (1 à 100, 25 par défaut) et `offset` (à partir de 0). Les dates utilisent le format AAAA-MM-JJ. Certains nombres issus de la base sont des chaînes décimales.
@@ -47,7 +53,17 @@ Le serveur filtre les domaines selon les modules actifs et les droits de base. L
 
 Pour un article du catalogue, rechercher le client avec `thirdparty_list` et l’article avec `product_list`. Vérifier le prix du client avec `product_sell_price`. Créer le brouillon avec `proposal_create` et ajouter la ligne avec `proposal_add_line`. Le serveur sait calculer le tarif HT simple et la TVA si on fournit `product_id`. Relire `proposal_get` avant de confirmer la référence et le montant à `sales_validate`.
 
-Après réception de la décision du client, `proposal_close` permet de la classer. Une décision favorable permet ensuite de préparer une commande avec `order_from_proposal`. Une fois la commande validée, `shipment_create` prépare un envoi complet ou partiel. Attention, `invoice_from_order` facture la commande entière, même si seule une partie a été expédiée.
+Après réception de la décision du client, `proposal_close` permet de la classer. Une décision favorable permet ensuite de préparer une commande avec `order_from_proposal`. Une fois la commande validée, `shipment_create` prépare un envoi complet ou partiel.
+
+### Facturer une livraison partielle
+
+1. Retrouver la livraison par `shipment_list` avec `order_id`. Lire `shipment_get` pour contrôler les quantités, les lots, les factures liées et la sortie de stock prévue.
+2. Si le bon est en brouillon, obtenir l’accord de l’utilisateur avant `shipment_validate`. La référence change à la validation.
+3. Appeler `shipment_billing_preview` avec `shipment_id`. Présenter le bon, la commande, les quantités et le TTC au client MCP pour confirmation.
+4. Appeler `invoice_from_shipment` avec `shipment_id`, `expected_ref` et `expected_total_ttc` repris de l’aperçu. Vérifier le brouillon avec `invoice_get`. La validation de la facture reste une étape séparée.
+5. Pour la livraison suivante, reprendre le parcours sur le nouveau bon. Après une coupure, consulter les factures liées avec `shipment_get` avant de réessayer.
+
+`invoice_from_order` reste réservé à la **commande entière**. Dès qu’une expédition a été validée, cet outil exige `confirm_full_order=true`. Toute facture déjà liée à la commande ou à une de ses expéditions bloque cette conversion intégrale.
 
 Les [exemples d’opérations avancées](docs/API-24.md) détaillent le calcul des prix et des reliquats, les approbations, les paiements et les documents.
 
