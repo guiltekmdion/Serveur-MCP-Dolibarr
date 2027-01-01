@@ -10,7 +10,7 @@ use Mcp\Server\Exception\ToolCallException;
 /** Même origine et mêmes lignes que la création depuis la fiche Expédition de Dolibarr 24. */
 final class ShipmentBillingTools
 {
-    /** @return array{\Expedition,\Commande,list<string>} */
+    /** @return array{\Expedition,\Commande,array{warnings:list<string>,order_total_ttc:float,cumulative_ttc:float,difference_ttc:?float}} */
     private function source(int $id, bool $lock, ?int $draftId = null): array
     {
         global $db, $conf;
@@ -115,10 +115,15 @@ final class ShipmentBillingTools
         if ($services) {
             $warnings[] = 'La commande contient des services hors de cette expédition. Vérifier leur facturation séparément.';
         }
-        if ($complete && (float) price2num($cumulative - $order->total_ttc, 'MT') != 0) {
+        $cumulative = (float) price2num($cumulative, 'MT');
+        $orderTotal = (float) price2num($order->total_ttc, 'MT');
+        // Une livraison partielle ou des services hors BL ne constituent pas un écart d’arrondi.
+        $difference = $complete ? (float) price2num($cumulative - $orderTotal, 'MT') : null;
+        if ($difference !== null && $difference != 0) {
             $warnings[] = 'Le cumul TTC diffère de la commande. Vérifier les arrondis par facture avant validation.';
         }
-        return [$shipment, $order, $warnings];
+        return [$shipment, $order, ['warnings' => $warnings, 'order_total_ttc' => $orderTotal,
+            'cumulative_ttc' => $cumulative, 'difference_ttc' => $difference]];
     }
 
     private function shipment(int $id, \Commande $order): \Expedition
@@ -179,30 +184,42 @@ final class ShipmentBillingTools
         }
     }
 
-    /** Réexaminer la pièce au dernier moment, même si le brouillon a été modifié dans Dolibarr. */
-    public function checkBeforeValidation(\Facture $invoice): bool
+    /**
+     * Réexaminer la pièce au dernier moment, même si le brouillon a été modifié dans Dolibarr.
+     * @return array<string,mixed>|null Null si la facture ne provient pas d’une expédition.
+     */
+    public function checkBeforeValidation(\Facture $invoice, ?float $expectedDifference): ?array
     {
         $id = (int) $invoice->id;
         $links = Access::rows('SELECT rowid FROM '.MAIN_DB_PREFIX."element_element WHERE "
             ."(sourcetype = 'shipping' AND targettype = 'facture' AND fk_target = ".$id.')'
             ." OR (targettype = 'shipping' AND sourcetype = 'facture' AND fk_source = ".$id.')', 2, forUpdate: true);
         if (!$links['count']) {
-            return false;
+            return null;
         }
         if ($links['count'] !== 1 || $invoice->fetchObjectLinked(loadalsoobjects: 0) < 0
             || count($invoice->linkedObjectsIds['shipping'] ?? []) !== 1) {
             throw new ToolCallException('Expédition d’origine ambiguë ou inaccessible. Valider dans Dolibarr.');
         }
-        [$shipment, $order] = $this->source((int) current($invoice->linkedObjectsIds['shipping']), true, $id);
+        [$shipment, $order, $review] = $this->source((int) current($invoice->linkedObjectsIds['shipping']), true, $id);
         $this->checkInvoice($invoice, $shipment, $order);
-        return true;
+        $difference = $review['difference_ttc'];
+        if ($difference !== null && $difference != 0) {
+            if ($expectedDifference !== $difference) {
+                throw new ToolCallException('Cumul TTC '.$review['cumulative_ttc'].' contre '.$review['order_total_ttc']
+                    .' sur la commande. Après accord explicite sur cet écart, indiquer expected_difference_ttc = '.$difference.'.');
+            }
+        } elseif ($expectedDifference !== null) {
+            throw new ToolCallException('Aucun écart TTC à confirmer. Vérifier les factures liées à la commande.');
+        }
+        return $review;
     }
 
     /** @return array<string,mixed> */
     #[McpTool(name: 'shipment_billing_preview', description: 'Vérifier la facturation des seuls produits du bon de livraison validé ou clôturé. Lire les quantités, prix, totaux et avertissements. Aucun brouillon créé.')]
     public function preview(int $shipment_id): array
     {
-        [$shipment, $order, $warnings] = $this->source($shipment_id, false);
+        [$shipment, $order, $review] = $this->source($shipment_id, false);
         $lines = [];
         foreach ($shipment->lines as $line) {
             $lines[] = ['order_line_id' => (int) $line->origin_line_id, 'product_id' => (int) $line->fk_product,
@@ -213,7 +230,7 @@ final class ShipmentBillingTools
         return ['shipment_id' => $shipment_id, 'ref' => $shipment->ref, 'order_id' => (int) $order->id,
             'order_ref' => $order->ref, 'thirdparty_id' => (int) $order->socid, 'currency' => getDolCurrency(),
             'total_ht' => (float) price2num($shipment->total_ht, 'MT'), 'total_ttc' => (float) price2num($shipment->total_ttc, 'MT'),
-            'lines' => $lines, 'warnings' => $warnings];
+            'lines' => $lines] + $review;
     }
 
     /** @return array<string,mixed> */
@@ -224,9 +241,10 @@ final class ShipmentBillingTools
         Access::check('facture', 'creer');
         require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
         $invoice = new \Facture($db);
-        $id = Access::transaction(function () use ($shipment_id, $expected_ref, $expected_total_ttc, $invoice): int {
+        $review = [];
+        $id = Access::transaction(function () use ($shipment_id, $expected_ref, $expected_total_ttc, $invoice, &$review): int {
             global $user;
-            [$shipment, $order] = $this->source($shipment_id, true);
+            [$shipment, $order, $review] = $this->source($shipment_id, true);
             if ($shipment->ref !== $expected_ref || !is_finite($expected_total_ttc)
                 || abs($shipment->total_ttc - $expected_total_ttc) > 0.000001) {
                 throw new ToolCallException('Relire la référence et le montant TTC avec shipment_billing_preview.');
@@ -264,6 +282,6 @@ final class ShipmentBillingTools
             $this->checkInvoice($invoice, $shipment, $order);
             return (int) $invoice->id;
         });
-        return ['id' => $id, 'shipment_id' => $shipment_id, 'status' => 0, 'total_ttc' => (float) $invoice->total_ttc];
+        return ['id' => $id, 'shipment_id' => $shipment_id, 'status' => 0, 'total_ttc' => (float) $invoice->total_ttc] + $review;
     }
 }
