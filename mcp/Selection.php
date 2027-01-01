@@ -60,60 +60,149 @@ final class Selection
         return "p.entity IN (".getEntity('product').") AND p.fk_product_type IN (".implode(',', $types).")";
     }
 
-    /** Appeler dans la transaction de création. Un homonyme exige le code client exact. */
-    public static function customer(int $id, ?string $expectedCustomer): void
+    /** @var array<string,string>|null Identité relue et approuvée pour cet appel seulement. */
+    private static ?array $approved = null;
+
+    /**
+     * @template T
+     * @param array<string,string>|null $identity
+     * @param callable():T $execute
+     * @return T
+     */
+    public static function withApproval(?array $identity, callable $execute): mixed
     {
-        Access::check('societe', 'lire');
-        $from = ' FROM '.MAIN_DB_PREFIX.'societe s WHERE s.entity IN ('.getEntity('societe').')'.Access::scope('s.rowid');
-        $customer = Access::one('SELECT s.nom, s.code_client'.$from.' AND s.rowid = '.Access::id($id), true);
-        $code = $customer['code_client'];
-        $name = $customer['nom'];
-        $others = $from.' AND s.rowid <> '.$id;
-        if (is_string($code) && trim($code) !== '' && $code !== '-1' && $expectedCustomer === $code) {
-            if (self::duplicate($others, 's.code_client', $code)) {
-                throw new ToolCallException('Code client ambigu. Vérifier la fiche dans Dolibarr.');
-            }
-            return;
-        }
-        if (!is_string($name) || trim($name) === '' || ($expectedCustomer !== null && $expectedCustomer !== $name)) {
-            throw new ToolCallException('Client différent de celui attendu. Relire le tiers et vérifier expected_customer.');
-        }
-        if (self::duplicate($others, 's.nom', $name)) {
-            throw new ToolCallException('Plusieurs tiers portent ce nom. Demander le code client exact pour expected_customer. Sans code unique, utiliser Dolibarr.');
-        }
-        if ($expectedCustomer === null && getDolGlobalString('MCPSERVER_STRICT_SALES') === '1') {
-            throw new ToolCallException('Fournir le code client ou le nom exact vérifié dans expected_customer.');
+        $previous = self::$approved;
+        self::$approved = $identity;
+        try {
+            return $execute();
+        } finally {
+            self::$approved = $previous;
         }
     }
 
-    /** Appeler sous transaction juste avant l’ajout d’un produit ou d’un service.
-     * @return 0|1
+    /**
+     * Contrôle indépendant de la recherche de l’assistant, même avec un ID et un code valides.
+     * @param array<string,mixed> $args
+     * @return array<string,string>|null
      */
+    public static function review(string $operation, array $args): ?array
+    {
+        if (getDolGlobalString('MCPSERVER_STRICT_SALES') !== '1') {
+            return null;
+        }
+        if (in_array($operation, ['proposal_create', 'order_create', 'invoice_create'], true)) {
+            if (!is_int($args['thirdparty_id'] ?? null) || !is_string($args['expected_customer'] ?? null)) {
+                throw new ToolCallException('Fournir le client vérifié dans expected_customer.');
+            }
+            return self::customerIdentity($args['thirdparty_id'], $args['expected_customer'], false);
+        }
+        if (in_array($operation, ['proposal_add_line', 'order_add_line', 'invoice_add_line'], true) && isset($args['product_id'])) {
+            if (!is_int($args['product_id']) || !is_string($args['expected_product_ref'] ?? null)) {
+                throw new ToolCallException('Vérifier la référence et fournir expected_product_ref.');
+            }
+            return self::productIdentity($args['product_id'], $args['expected_product_ref'], false)['identity'];
+        }
+        return null;
+    }
+
+    /** @param array<string,string>|null $actual */
+    private static function recheck(?array $actual): void
+    {
+        if ($actual !== self::$approved) {
+            throw new ToolCallException('Sélection modifiée. Relire la fiche et vérifier le choix avec l’utilisateur.');
+        }
+    }
+
+    public static function customer(int $id, ?string $expectedCustomer): void
+    {
+        self::recheck(self::customerIdentity($id, $expectedCustomer, true));
+    }
+
+    /** @return array<string,string>|null */
+    private static function customerIdentity(int $id, ?string $expectedCustomer, bool $lock): ?array
+    {
+        global $db;
+        Access::check('societe', 'lire');
+        $from = ' FROM '.MAIN_DB_PREFIX.'societe s WHERE s.entity IN ('.getEntity('societe').')'.Access::scope('s.rowid');
+        $customer = Access::one('SELECT s.nom, s.code_client, s.town, s.zip'.$from.' AND s.rowid = '.Access::id($id), $lock);
+        $code = $customer['code_client'];
+        $name = $customer['nom'];
+        $others = $from.' AND s.rowid <> '.$id;
+        $strict = getDolGlobalString('MCPSERVER_STRICT_SALES') === '1';
+        if (!is_string($name) || trim($name) === '') {
+            throw new ToolCallException('Nom client indisponible. Vérifier la fiche dans Dolibarr.');
+        }
+        if (is_string($code) && trim($code) !== '' && $code !== '-1' && $expectedCustomer === $code) {
+            if (self::duplicate($others, 's.code_client', $code, $lock)) {
+                throw new ToolCallException('Code client ambigu. Vérifier la fiche dans Dolibarr.');
+            }
+        } else {
+            if ($expectedCustomer !== $name && ($strict || $expectedCustomer !== null)) {
+                throw new ToolCallException('Client différent de celui attendu. Relire le tiers et vérifier expected_customer.');
+            }
+            if (self::duplicate($others, 's.nom', $name, $lock)) {
+                throw new ToolCallException('Plusieurs tiers portent ce nom. Demander le code client exact pour expected_customer. Sans code unique, utiliser Dolibarr.');
+            }
+        }
+        if (!$strict) {
+            return null;
+        }
+
+        // Détecter notamment les variantes locales « Atelier Boréal Tours » et « Atelier Boréal Blois ».
+        // Recherche par préfixe, bornée à une autre fiche du périmètre commercial.
+        $words = explode(' ', trim($name), 3);
+        $prefix = count($words) === 3 ? $words[0].' '.$words[1] : $words[0];
+        $condition = " AND (s.nom = '".$db->escape($prefix)."' OR s.nom LIKE '".$db->escape($db->escapeforlike($prefix))." %')";
+        if (!Access::rows('SELECT 1'.$others.$condition, 1, forUpdate: $lock)['count']) {
+            return null;
+        }
+        return [
+            'reason' => 'Noms de clients proches. Confirmer la fiche et la ville avant création.',
+            'name' => $name, 'code' => is_string($code) ? $code : '',
+            'town' => is_string($customer['town']) ? $customer['town'] : '',
+            'zip' => is_string($customer['zip']) ? $customer['zip'] : '',
+        ];
+    }
+
+    /** @return 0|1 */
     public static function product(int $id, ?string $expectedProductRef): int
     {
+        $product = self::productIdentity($id, $expectedProductRef, true);
+        self::recheck($product['identity']);
+        return $product['type'];
+    }
+
+    /** @return array{type:0|1,identity:array<string,string>|null} */
+    private static function productIdentity(int $id, ?string $expectedProductRef, bool $lock): array
+    {
         $from = ' FROM '.MAIN_DB_PREFIX.'product p WHERE '.self::productScope(true);
-        $item = Access::one('SELECT p.fk_product_type, p.ref, p.label'.$from.' AND p.tosell = 1 AND p.rowid = '.Access::id($id), true);
+        $item = Access::one('SELECT p.fk_product_type, p.ref, p.label'.$from.' AND p.tosell = 1 AND p.rowid = '.Access::id($id), $lock);
         $others = $from.' AND p.rowid <> '.$id;
-        if ($expectedProductRef !== null) {
-            if ($item['ref'] !== $expectedProductRef || trim($expectedProductRef) === ''
-                || self::duplicate($others, 'p.ref', $expectedProductRef)) {
-                throw new ToolCallException('Référence produit différente ou ambiguë. Vérifier expected_product_ref.');
-            }
-        } elseif (getDolGlobalString('MCPSERVER_STRICT_SALES') === '1' || !is_string($item['label'])
-            || trim($item['label']) === '' || self::duplicate($others, 'p.label', $item['label'])) {
+        $strict = getDolGlobalString('MCPSERVER_STRICT_SALES') === '1';
+        if ($expectedProductRef !== null && ($item['ref'] !== $expectedProductRef || trim($expectedProductRef) === ''
+            || self::duplicate($others, 'p.ref', $expectedProductRef, $lock))) {
+            throw new ToolCallException('Référence produit différente ou ambiguë. Vérifier expected_product_ref.');
+        }
+        $label = is_string($item['label']) ? $item['label'] : '';
+        $ambiguous = ($strict || $expectedProductRef === null)
+            && (trim($label) === '' || self::duplicate($others, 'p.label', $label, $lock));
+        if ($expectedProductRef === null && ($strict || $ambiguous)) {
             throw new ToolCallException('Article à préciser. Demander sa référence exacte et fournir expected_product_ref.');
         }
-        return match ($item['fk_product_type']) {
+        $type = match ($item['fk_product_type']) {
             0, '0' => 0,
             1, '1' => 1,
             default => throw new ToolCallException('Produit ou service standard requis.'),
         };
+        return ['type' => $type, 'identity' => $strict && $ambiguous ? [
+            'reason' => 'Libellé absent ou partagé. Confirmer la référence exacte avant ajout.',
+            'label' => $label, 'ref' => $expectedProductRef ?? '',
+        ] : null];
     }
 
-    /** Une seule autre fiche visible suffit. Les colonnes d’identité sont indexées. */
-    private static function duplicate(string $others, string $column, string $value): bool
+    private static function duplicate(string $others, string $column, string $value, bool $lock): bool
     {
         global $db;
-        return Access::rows('SELECT 1'.$others.' AND '.$column." = '".$db->escape($value)."'", 1, forUpdate: true)['count'] > 0;
+        return Access::rows('SELECT 1'.$others.' AND '.$column." = '".$db->escape($value)."'", 1, forUpdate: $lock)['count'] > 0;
     }
 }

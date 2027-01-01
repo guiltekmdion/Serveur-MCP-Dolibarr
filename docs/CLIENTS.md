@@ -55,6 +55,6 @@ Renseignez l’URL et la méthode choisie dans le transport HTTP. Avec une clé,
 ## Vérifier et révoquer
 
 - Contrôlez l’entité, le compte, `read_only` et `compact` dans `server_info`. Suivez le [premier essai](DEMARRAGE.md#premier-essai). Après tout changement, reconnectez le client et actualisez le catalogue.
-- Le mode **Direct** ou **Direct jusqu’au seuil** dans [Confirmations](DEMARRAGE.md#configurer-les-confirmations) évite le retour dans l’ERP pour les opérations admissibles. Le client peut toujours demander son propre accord. Un paramètre envoyé par l’assistant ne peut pas modifier la règle du serveur.
+- Le mode **Direct** ou **Direct jusqu’au seuil** dans [Confirmations](DEMARRAGE.md#configurer-les-confirmations) évite le retour dans l’ERP pour les opérations admissibles. En mode strict, un nom de client proche ou un libellé d’article partagé exige un accord web. Le client peut toujours demander son propre accord. Un paramètre envoyé par l’assistant ne peut pas modifier la règle du serveur.
 - Maintenez une confirmation humaine pour chaque écriture. Si le client filtre par nom d’outil, utilisez le mode standard pour distinguer chaque opération. N’autorisez jamais automatiquement `dolibarr_write`.
 - Pour couper l’accès, révoquez l’autorisation sur `/custom/mcpserver/oauth/connections.php` ou remplacez la clé dans Dolibarr. Supprimez ensuite la connexion du client.

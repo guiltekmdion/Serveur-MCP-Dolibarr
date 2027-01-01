@@ -98,7 +98,9 @@ if (\Dolibarr\McpServer\ToolRegistry::compact()) {
         .' Pour une écriture, présenter l’opération et ses paramètres à l’utilisateur puis utiliser dolibarr_write uniquement après son accord et si disponible.';
 }
 foreach ([
-    'thirdparty_list' => 'Pour préparer une vente, rechercher d’abord le client avec thirdparty_list(query), même si les lignes manquent. En cas d’homonymes, demander le code client.',
+    'thirdparty_list' => 'Pour préparer une vente, rechercher d’abord le client avec thirdparty_list(query), même si les lignes manquent. En cas d’homonymes, demander le code client. Un choix ambigu peut aussi nécessiter un accord web en mode strict.',
+    'product_stock' => 'Si plusieurs entrepôts sont possibles, demander lequel utiliser avant une correction.',
+    'invoice_record_payment' => 'Relire les règlements et le solde de chaque facture avant tout paiement.',
     'dolibarr_help' => 'Pour une question d’utilisation, consulter dolibarr_help.',
     'sales_add_title' => 'Utiliser sales_add_title pour structurer un brouillon client.',
     'sales_add_subtotal' => 'Utiliser sales_add_subtotal sans créer de faux produit ni rajouter le montant au total.',

@@ -1,4 +1,4 @@
-# Serveur MCP pour Dolibarr · 2.6.0
+# Serveur MCP pour Dolibarr · 2.7.0
 
 Interrogez Dolibarr, préparez un devis ou rapprochez une facture de ses expéditions depuis un assistant compatible [MCP](https://modelcontextprotocol.io/). Ce module PHP utilise les classes métier de Dolibarr et le [SDK PHP officiel](https://github.com/modelcontextprotocol/php-sdk).
 
@@ -8,7 +8,7 @@ Interrogez Dolibarr, préparez un devis ou rapprochez une facture de ses expédi
 
 **Dolibarr 24.0+ et PHP 8.2+**. Pour le premier essai, utilisez une instance de test et un compte interne sans droits d’administration.
 
-1. Déployez `module_mcpserver-2.6.0.zip` dans **Configuration → Modules/Applications → Déployer/Installer un module externe**. Les dépendances sont incluses. Le ZIP des sources GitHub nécessite Composer.
+1. Déployez `module_mcpserver-2.7.0.zip` dans **Configuration → Modules/Applications → Déployer/Installer un module externe**. Les dépendances sont incluses. Le ZIP des sources GitHub nécessite Composer.
 2. Activez **API REST**, **Serveur MCP** et **Tiers**. Accordez au compte de test **Accéder au serveur MCP** et la lecture des tiers.
 3. Ouvrez **Serveur MCP → Démarrage** en HTTPS. Vérifiez le diagnostic, choisissez le mode compact ou standard puis **Activer la lecture des tiers**. Ce bouton ouvre le serveur en lecture seule sur les tiers et contacts et coupe les courriels et transferts de fichiers pour toute l’entité.
 4. [Connectez le client](docs/CLIENTS.md) à l’URL affichée via HTTPS et Streamable HTTP, par clé `DOLAPIKEY` ou par [OAuth](docs/OAUTH.md). Ne communiquez jamais de clé à l’assistant.
@@ -62,7 +62,7 @@ Activez **Réglages → Mode compact (recherche à la demande)**, puis actualise
 
 Demandez par exemple « Repère le client et les produits, demande-moi de trancher en cas de doute, puis montre-moi la validation du devis sans l’exécuter. » L’opération de lecture `dolibarr_preview` vérifie les paramètres et indique si un accord web sera nécessaire. En mode compact, elle passe par `dolibarr_read`.
 
-Dans **Réglages → Ventes de l’entité**, activez le [mode strict et les contrôles commerciaux](docs/DEMARRAGE.md#vérifier-une-vente) pour faire refuser une référence manquante, un brouillon modifié ou une remise excessive. Après une mise à jour, les nouveaux contrôles optionnels restent désactivés jusqu’à votre choix.
+Dans **Réglages → Ventes de l’entité**, activez le [mode strict et les contrôles commerciaux](docs/DEMARRAGE.md#vérifier-une-vente) pour faire refuser une référence manquante, un brouillon modifié ou une remise excessive. Le mode strict est facultatif. En 2.7, s’il est actif, les clients aux noms proches et les articles de même libellé exigent un accord web, même en accès Direct.
 
 ## Du devis à la facture
 

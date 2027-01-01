@@ -1,9 +1,9 @@
-"""Recette 2.6 sur une démo locale neuve, profil complet, réglages commerciaux par défaut."""
+"""Recette 2.7 sur une démo locale neuve, profil complet, réglages commerciaux par défaut."""
 import os
 import subprocess
 
 from approval_test import browser, decide, required
-from confirmations_test import PAGE as CONFIRMATIONS
+from confirmations_test import PAGE as CONFIRMATIONS, write
 from integration import args, call, invoke, rpc, token
 from oauth_test import field
 
@@ -59,11 +59,13 @@ def preview(operation, parameters, *, web_approval=False, reject=False):
         return data
 
 
+def rule(web, operation, mode):
+    page = web.page(CONFIRMATIONS + "?target=API")
+    form = dict(token=field(page, "token"), target="API", operation=operation, mode=mode)
+    web.request(CONFIRMATIONS, web=True, form=form, status=(303,))
+
+
 def preview_permissions(web, first):
-    def rule(mode):
-        page = web.page(CONFIRMATIONS + "?target=API")
-        form = dict(token=field(page, "token"), target="API", operation="thirdparty_create", mode=mode)
-        web.request(CONFIRMATIONS, web=True, form=form, status=(303,))
 
     before = approvals()
     create = dict(name=first, client=1)
@@ -74,14 +76,81 @@ def preview_permissions(web, first):
     preview("dolibarr_preview", dict(operation="thirdparty_create", parameters=create), reject=True)
     preview("proposal_reminder_send", dict(id=1, confirm_ref=token, confirm_email="client@example.invalid"), reject=True)
     try:
-        rule("web")
+        rule(web, "thirdparty_create", "web")
         preview("thirdparty_create", create, web_approval=True)
-        rule("block")
+        rule(web, "thirdparty_create", "block")
         preview("thirdparty_create", create, reject=True)
     finally:
-        rule("inherit")
+        rule(web, "thirdparty_create", "inherit")
     assert approvals() == before
     selection("thirdparty_list", first, "none", 0)
+
+
+def preview_amounts():
+    first = dict(invoice_id=1, expected_ref="SECRET", expected_balance=30, amount=20)
+    last = dict(invoice_id=2, expected_ref="SECRET", expected_balance=20, amount=20)
+    payment = dict(allocations=[first, last], expected_total=40, account_id=1, mode="VIR",
+                   date="2027-01-02", bank_reference="SECRET")
+    before = approvals()
+    plan = preview("invoice_record_payment", payment, web_approval=True)
+    assert "SECRET" not in str(plan) and plan["amount_check"]["amount"] == 40
+    assert [row["remaining_balance"] for row in plan["requested"]["allocations"]] == [10, 0]
+    for changes in (dict(allocations=[first, first]), dict(expected_total=41),
+                    dict(allocations=[first, dict(last, amount=21)], expected_total=41)):
+        preview("invoice_record_payment", payment | changes, reject=True)
+    stock = dict(product_id=1, warehouse_id=2, quantity=-5, label="SECRET", confirm_ref="SECRET")
+    result = preview("stock_movement_create", stock, web_approval=True)
+    assert "SECRET" not in str(result) and result["requested"]["quantity"] == -5
+    shipment = preview("shipment_create", dict(order_id=2, warehouse_id=2))
+    assert shipment["requested"]["all_remaining"]
+    assert approvals() == before
+
+
+def strict_choices(web, first, party, other, second_party, item, ref, line):
+    # L’assistant a choisi une fiche plausible et copié son code, sans accord humain.
+    create = dict(thirdparty_id=party, expected_customer=first)
+    second_code = call("thirdparty_list", query=other)["rows"][0]["customer_code"]
+    wrong = dict(thirdparty_id=second_party, expected_customer=second_code)
+    rule(web, "proposal_create", "direct")
+    try:
+        before = approvals()
+        for choice in [wrong, create]:
+            plan = preview("proposal_create", choice, web_approval=True)
+            assert "client" in plan["selection_warning"]
+        assert approvals() == before
+        request = required(write("proposal_create", **wrong))
+        assert request and call("proposal_list", thirdparty_id=second_party)["count"] == 0
+        decide(request, "deny", expected=other)
+        assert "MCP_APPROVAL_DENIED" in str(write("proposal_create", **wrong))
+        assert call("proposal_list", thirdparty_id=second_party)["count"] == 0
+        pending = required(write("proposal_create", **create))
+        assert pending and pending != request
+        decide(pending, "approve", expected=first)
+        # Changer un paramètre ne peut pas réutiliser cette décision.
+        changed = required(write("proposal_create", valid_days=42, **create))
+        assert changed and changed != pending
+        doc = write("proposal_create", **create)["structuredContent"]["id"]
+        assert required(write("proposal_create", **create))
+        assert call("proposal_get", id=doc)["thirdparty_id"] == party
+    finally:
+        rule(web, "proposal_create", "inherit")
+
+    add = dict(line, id=doc, expected_product_ref=ref)
+    assert preview("proposal_add_line", add, web_approval=True)["selection_warning"]
+    pending = required(write("proposal_add_line", **add))
+    assert pending and not call("proposal_get", id=doc)["lines"]
+    decide(pending, "approve", expected=ref)
+    assert not write("proposal_add_line", **add).get("isError")
+    assert required(write("proposal_add_line", **add))
+    added, = call("proposal_get", id=doc)["lines"]
+    assert added["product_id"] == item
+
+    # Conserver le parcours direct des fiches sans ambiguïté.
+    single = "Unique" + token
+    unique = call("thirdparty_create", name=single, client=1)["id"]
+    choice = dict(thirdparty_id=unique, expected_customer=single)
+    assert "selection_warning" not in preview("proposal_create", choice)
+    assert write("proposal_create", **choice)["structuredContent"]["id"] > 0
 
 
 def validate_once(doc):
@@ -127,8 +196,9 @@ def main():
     first, other = base + " Nord", base + " Sud"
     selection("thirdparty_list", base, "none", 0)
     preview_permissions(web, first)
+    preview_amounts()
     party = call("thirdparty_create", name=first, client=1)["id"]
-    call("thirdparty_create", name=other, client=1)
+    second_party = call("thirdparty_create", name=other, client=1)["id"]
     selection("thirdparty_list", base, "ambiguous", 1, True, limit=1)
     selection("thirdparty_list", base, "ambiguous", 1, offset=1)
     selection("thirdparty_list", base, "incomplete", 0, offset=2)
@@ -153,6 +223,7 @@ def main():
         # Une saisie invalide ne doit écraser aucun des trois réglages.
         settings(False, "100.01", True)
         assert call("server_info")["sales_strict"]
+        strict_choices(web, first, party, other, second_party, item, ref, line)
         for kind in ("proposal", "order", "invoice"):
             before = call(kind + "_list", thirdparty_id=party)["count"]
             rejected(kind + "_create", "expected_customer", thirdparty_id=party)
@@ -219,7 +290,7 @@ def main():
         assert call("proposal_get", id=initial["id"])["status"] == 1
     finally:
         settings(False)
-    print("Aperçu sans écriture ni accord, identités, révision à TTC constant et plafonds de remise et de marge vérifiés.")
+    print("Sélections sous accord unique, accès direct sans ambiguïté, aperçus financiers et stock, révisions et marges vérifiés.")
 
 
 if __name__ == "__main__":

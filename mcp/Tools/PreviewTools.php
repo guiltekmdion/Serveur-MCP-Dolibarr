@@ -4,6 +4,7 @@ namespace Dolibarr\McpServer\Tools;
 
 use Dolibarr\McpServer\ConfirmationRules;
 use Dolibarr\McpServer\Limits;
+use Dolibarr\McpServer\PreviewSummary;
 use Dolibarr\McpServer\ToolRegistry;
 use Mcp\Server\Capability\Attribute\McpTool;
 use Mcp\Server\Capability\Discovery\{DocBlockParser, SchemaGenerator, SchemaValidator};
@@ -12,7 +13,7 @@ use Mcp\Server\Exception\ToolCallException;
 final class PreviewTools
 {
     /** @return array<string,mixed> */
-    #[McpTool(name: 'dolibarr_preview', description: 'Simuler une écriture sans l’exécuter ni demander d’accord. Fournir le nom exact de l’opération et ses paramètres dans parameters. Vérifie le schéma, les droits du catalogue, les plafonds et la règle de confirmation. Les contrôles métier finaux restent obligatoires à l’exécution.')]
+    #[McpTool(name: 'dolibarr_preview', description: 'Prévisualiser une écriture sans l’exécuter ni demander d’accord. Fournir le nom exact et ses paramètres dans parameters. Vérifie le schéma, les droits du catalogue et les règles de montant et d’accord. requested résume les données déclarées. Les contrôles métier finaux restent obligatoires à l’exécution.')]
     public function preview(string $operation, \stdClass $parameters): array
     {
         $effect = $this->validateInput($operation, $parameters);
@@ -26,6 +27,17 @@ final class PreviewTools
                 ? 'Après confirmation humaine, appeler l’écriture pour demander l’accord dans Dolibarr. Attendre la décision avant de poursuivre.'
                 : 'Après confirmation humaine, appeler l’écriture avec les paramètres vérifiés. Les contrôles métier seront effectués à cet appel.',
         ];
+        $requested = PreviewSummary::requested($operation, $arguments);
+        if ($requested) {
+            $result['requested'] = $requested;
+        }
+        $amount = Limits::preview($operation, $arguments);
+        if ($amount !== null) {
+            $result['amount_check'] = $amount;
+            if ($amount['type'] === 'payment') {
+                $result['next'] = 'Projection déclarative. Relire les pièces et soldes dans Dolibarr avant accord. '.$result['next'];
+            }
+        }
         if ($operation === 'sales_validate') {
             /** @var array{kind:string,id:int,expected_ref:string,expected_total_ttc:float,expected_revision?:?string} $arguments */
             if (ToolRegistry::available($arguments['kind'].'_get')) {
@@ -37,10 +49,13 @@ final class PreviewTools
                 $result['next'] = 'Lecture indisponible. Faire vérifier le brouillon dans Dolibarr avant toute validation.';
             }
         }
+        if (isset($plan['selection'])) {
+            $result['selection_warning'] = $plan['selection']['reason'];
+        }
         return $result;
     }
 
-    /** Ne jamais appeler la méthode cible ou renvoyer les valeurs fournies, même en cas d'erreur. */
+    /** Vérifier le schéma sans appeler la méthode cible ni recopier les valeurs dans les erreurs. */
     private function validateInput(string $operation, \stdClass $parameters): string
     {
         foreach (ToolRegistry::definitions() as $name => [$method, $description]) {

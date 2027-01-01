@@ -375,6 +375,47 @@ final class FinanceTools
         return (float) $value;
     }
 
+    /** Projection déclarative. Le solde réel est relu à l’écriture. */
+    public function projectedBalance(float $balance, float $amount): float
+    {
+        if ($this->positiveMoney($amount) > $this->positiveMoney($balance)) {
+            throw new ToolCallException('Montant supérieur au solde confirmé.');
+        }
+        return (float) price2num($balance - $amount, 'MT');
+    }
+
+    /**
+     * Calcul commun à la prévisualisation et au paiement, à partir des soldes déclarés.
+     * Seule l’écriture vérifie les valeurs réelles sous verrou.
+     * @param array<mixed> $allocations
+     * @return array{array<int,array{string,float}>,array<int,float>,list<array{invoice_id:int,amount:float,remaining_balance:float,paid:bool}>}
+     */
+    public function paymentPlan(array $allocations, float $expected_total, string $mode): array
+    {
+        if (!in_array($mode, ['VIR', 'CB'], true) || !$allocations || !array_is_list($allocations) || count($allocations) > 20) {
+            throw new ToolCallException('Confirmer le mode et les montants reçus sur 1 à 20 factures.');
+        }
+        $targets = $amounts = $result = [];
+        foreach ($allocations as $row) {
+            if (!is_array($row) || count($row) !== 4 || !is_int($row['invoice_id'] ?? null) || !is_string($row['expected_ref'] ?? null)) {
+                throw new ToolCallException('Ventilation incomplète ou champ inconnu.');
+            }
+            $id = Access::id($row['invoice_id']);
+            $balance = $this->positiveMoney($row['expected_balance'] ?? null);
+            $amount = $this->positiveMoney($row['amount'] ?? null);
+            if ($amount > $balance || isset($amounts[$id])) {
+                throw new ToolCallException('Facture en double ou montant supérieur au solde.');
+            }
+            $targets[$id] = [$row['expected_ref'], $balance];
+            $amounts[$id] = $amount;
+            $result[] = ['invoice_id' => $id, 'amount' => $amount, 'remaining_balance' => (float) price2num($balance - $amount, 'MT'), 'paid' => $balance === $amount];
+        }
+        if ($this->positiveMoney($expected_total) !== (float) price2num(array_sum($amounts), 'MT')) {
+            throw new ToolCallException('Le total confirmé ne correspond pas à la ventilation.');
+        }
+        return [$targets, $amounts, $result];
+    }
+
     /**
      * @param array<mixed> $allocations
      * @return array{payment_id:int,allocations:list<array{invoice_id:int,amount:float,remaining_balance:float,paid:bool}>}
@@ -399,32 +440,14 @@ final class FinanceTools
         Access::check('banque', 'lire');
         Access::check('banque', 'modifier');
         $day = Access::date($date);
-        if (!$confirm || !in_array($mode, ['VIR', 'CB'], true) || $date > dol_print_date(dol_now(), '%Y-%m-%d')
-            || !$allocations || !array_is_list($allocations) || count($allocations) > 20) {
+        if (!$confirm || $date > dol_print_date(dol_now(), '%Y-%m-%d')) {
             throw new ToolCallException('Confirmer le mode et les montants reçus sur 1 à 20 factures.');
         }
         $bank_reference = Access::text($bank_reference, 50);
         if ($bank_reference === '0' || preg_match('/[\x00-\x1f\x7f]/', $bank_reference)) {
             throw new ToolCallException('Référence bancaire invalide.');
         }
-        $targets = $amounts = $result = [];
-        foreach ($allocations as $row) {
-            if (!is_array($row) || count($row) !== 4 || !is_int($row['invoice_id'] ?? null) || !is_string($row['expected_ref'] ?? null)) {
-                throw new ToolCallException('Ventilation incomplète ou champ inconnu.');
-            }
-            $id = Access::id($row['invoice_id']);
-            $balance = $this->positiveMoney($row['expected_balance'] ?? null);
-            $amount = $this->positiveMoney($row['amount'] ?? null);
-            if ($amount > $balance || isset($amounts[$id])) {
-                throw new ToolCallException('Facture en double ou montant supérieur au solde.');
-            }
-            $targets[$id] = [$row['expected_ref'], $balance];
-            $amounts[$id] = $amount;
-            $result[] = ['invoice_id' => $id, 'amount' => $amount, 'remaining_balance' => (float) price2num($balance - $amount, 'MT'), 'paid' => $balance === $amount];
-        }
-        if ($this->positiveMoney($expected_total) !== (float) price2num(array_sum($amounts), 'MT')) {
-            throw new ToolCallException('Le total confirmé ne correspond pas à la ventilation.');
-        }
+        [$targets, $amounts, $result] = $this->paymentPlan($allocations, $expected_total, $mode);
 
         $paymentId = Access::transaction(function () use ($targets, $amounts, $result, $account_id, $day, $bank_reference, $mode): int {
             global $db, $user, $conf;
@@ -565,10 +588,10 @@ final class FinanceTools
         Access::check('facture', 'lire');
         Access::check('facture', 'creer');
         Access::check('facture', 'paiement');
-        if (!$confirm || $this->positiveMoney($expected_credit) > $this->positiveMoney($expected_balance)) {
+        if (!$confirm) {
             throw new ToolCallException('Confirmer le crédit et contrôler le solde avant imputation.');
         }
-        $remaining = (float) price2num($expected_balance - $expected_credit, 'MT');
+        $remaining = $this->projectedBalance($expected_balance, $expected_credit);
         Access::transaction(function () use ($invoice_id, $expected_ref, $expected_balance, $credit_id, $source_ref, $expected_credit, $remaining): int {
             global $db, $user, $conf;
             require_once DOL_DOCUMENT_ROOT.'/core/class/discount.class.php';
