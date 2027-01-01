@@ -150,7 +150,12 @@ def strict_choices(web, first, party, other, second_party, item, ref, line):
     unique = call("thirdparty_create", name=single, client=1)["id"]
     choice = dict(thirdparty_id=unique, expected_customer=single)
     assert "selection_warning" not in preview("proposal_create", choice)
-    assert write("proposal_create", **choice)["structuredContent"]["id"] > 0
+    free = write("proposal_create", **choice)["structuredContent"]["id"]
+    assert free > 0 and "price_context" not in call("proposal_get", id=free)
+    call("proposal_add_line", id=free, description="Assistance", quantity=1, unit_price_ht=100, vat_rate=20)
+    draft = call("proposal_get", id=free)
+    assert draft["lines"][0]["product_id"] == 0 and float(draft["lines"][0]["unit_price_ht"]) == 100
+    assert "product_id = 0" in draft["price_context"] and "aucun article" in draft["price_context"]
 
 
 def validate_once(doc):
@@ -235,6 +240,7 @@ def main():
             assert not call(kind + "_get", id=doc)["lines"]
             call(kind + "_add_line", id=doc, expected_product_ref=ref, **line)
             state = call(kind + "_get", id=doc)
+            assert "avant remise" in state["price_context"] and "vérifié séparément" in state["price_context"]
             assert state["status"] == 0 and state["thirdparty_id"] == party
             assert len(state["lines"]) == 1 and state["lines"][0]["product_id"] == item
             assert float(state["total_ttc"]) == 120

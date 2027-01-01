@@ -6,7 +6,7 @@ Avant de déployer, sauvegardez le code, la base et les données de l’instance
 
 **Si le mode strict est déjà actif**, les [sélections ambiguës](docs/DEMARRAGE.md#quand-le-choix-demande-un-accord) nécessitent désormais un accord web, même en mode Direct. Les clients automatisés doivent s’arrêter à `MCP_APPROVAL_REQUIRED` et présenter le lien. Si le mode strict est désactivé, ce changement ne l’active pas. Les 69 règles web par défaut et les six entrées compactes sont conservées.
 
-L’aperçu affiche les montants et mouvements déclarés. Les contrôles de ventilation des règlements sont partagés avec l’écriture. Les outils de documents sont isolés dans leur propre classe. Aucun changement de table. Représenter les demandes d’accord ouvertes avant la mise à jour après vérification des données, puis actualiser le catalogue.
+L’aperçu affiche les montants et mouvements déclarés. Les contrôles de ventilation des règlements sont partagés avec l’écriture. La lecture des ventes précise la différence entre le prix de la pièce et le tarif catalogue. Les outils de documents sont isolés dans leur propre classe. Aucun changement de table. Représenter les demandes d’accord ouvertes avant la mise à jour après vérification des données, puis actualiser le catalogue.
 
 ## 2.6.0 · Relecture des ventes et aperçu
 

@@ -214,6 +214,7 @@ final class SalesTools
                 $data['lines'][] = Subtotals::presentation($line, $markers);
                 continue;
             }
+            $data['price_context'] ??= 'unit_price_ht est le prix HT de la pièce avant remise. Avec product_id = 0, aucun article du catalogue n’est lié. Même avec un article lié, le tarif catalogue actuel doit être vérifié séparément.';
             $record = [
                 'line_type' => (int) $line->product_type === 1 ? 'service' : 'product', 'rank' => (int) ($line->rang ?? 0),
                 'id' => (int) $line->id, 'product_id' => (int) $line->fk_product,

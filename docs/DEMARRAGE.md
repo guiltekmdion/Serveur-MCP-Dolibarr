@@ -85,6 +85,8 @@ Le rapprochement repose sur les libellés des fiches visibles. Des noms différe
 
 ### Contrôler les prix
 
+Sur les devis, commandes et factures clients, `unit_price_ht` est le prix unitaire HT de la pièce avant remise. Le champ `price_context` rappelle sa portée. Avec `product_id = 0`, la ligne ne renvoie à aucun article. Même si la ligne est liée à un article, vérifiez son tarif actuel dans le catalogue avant de le citer. Une ligne libre à 100 € HT avec 20 % de remise vaut 80 € HT par unité et ne renseigne aucun tarif catalogue.
+
 La **remise maximale** vise le pourcentage de remise de chaque ligne ordinaire à la validation des ventes standard. Par exemple, avec 15 %, 15 % passe et 15,01 % bloque. Laissez vide pour désactiver. Le **blocage des ventes à perte** compare le prix HT net au coût positif renseigné sur la ligne. Un coût absent ou nul ne permet pas de détecter une perte. Avec ce réglage, les comptes sans accès aux marges ne peuvent pas valider ces pièces par MCP. Les titres, sous-totaux et imputations d’avoirs ne sont pas assimilés à des articles. Ces règles concernent le MCP. Une référence exacte ne prouve pas que le choix correspond à l’intention du demandeur.
 
 ### Prévisualiser une écriture
@@ -127,7 +129,7 @@ Dans **Serveur MCP → Confirmations**, choisissez la cible puis cliquez sur **A
 | Interdit | Masque l’opération et bloque son exécution. Si plusieurs types de pièces partagent un outil, il reste visible pour les types permis. |
 | Accord web | Exige une décision personnelle à usage unique dans Dolibarr. |
 | Direct jusqu’au seuil | Inclut le montant saisi en valeur absolue. Au-delà ou sans montant connu, un accord web est demandé. Un montant réel incohérent bloque l’exécution. |
-| Direct | Aucune confirmation web du module. Videz le champ de seuil avant de choisir cette option. Le client IA peut encore demander une confirmation. |
+| Direct | Exécution sans accord web, sauf pour les [sélections ambiguës en mode strict](#quand-le-choix-demande-un-accord). Videz le champ de seuil avant de choisir cette option. Le client IA peut encore demander une confirmation. |
 | Hériter | Retire le réglage de la cible. Sans aucune règle explicite, le comportement par défaut s’applique. |
 
 Les règles explicites de l’entité, des profils appliqués, du compte et de la connexion se cumulent. **Interdit** prime sur **Accord web**, puis sur le seuil le plus bas, puis sur **Direct**. Une règle de profil s’applique dès que l’entité, le compte ou la connexion utilise ce profil. La cible **Tous les profils personnalisés** concerne toutes les sélections personnalisées. La cible **Toutes les clés API** couvre toutes les connexions par clé de cette entité. Seul OAuth distingue les applications.
