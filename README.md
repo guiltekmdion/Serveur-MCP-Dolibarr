@@ -1,4 +1,4 @@
-# Serveur MCP pour Dolibarr · 1.15.0
+# Serveur MCP pour Dolibarr · 1.15.1
 
 Module PHP natif pour interroger et piloter Dolibarr depuis un client [MCP](https://modelcontextprotocol.io/). Le serveur utilise les classes métier de l’ERP et le [SDK PHP officiel](https://github.com/modelcontextprotocol/php-sdk). Il n’embarque ni agent autonome ni service Node.
 
@@ -20,7 +20,7 @@ composer check-platform-reqs --no-dev
 
 Pour une mise à jour, remplacer les fichiers du module puis exécuter les deux commandes Composer dans son répertoire. Reconnecter les clients pour rafraîchir le catalogue. Le SDK 0.10 prend en charge les sessions MCP 2025-11-25 et les requêtes autonomes 2026-07-28.
 
-Pour fabriquer le paquet installable depuis les sources, lancer `bash dev/package.sh /tmp/distribution` avec Composer, zip et unzip. L’archive `module_mcpserver-1.15.0.zip` contient les dépendances de production. Installer cette archive dans Dolibarr via **Configuration → Modules/Applications → Déployer/Installer un module externe**.
+Pour fabriquer le paquet installable depuis les sources, lancer `bash dev/package.sh /tmp/distribution` avec Composer, zip et unzip. L’archive `module_mcpserver-1.15.1.zip` contient les dépendances de production. Installer cette archive dans Dolibarr via **Configuration → Modules/Applications → Déployer/Installer un module externe**.
 
 1. Activer **API REST**, **Serveur MCP** et les modules métier nécessaires.
 2. Attribuer **Accéder au serveur MCP** et les droits métier utiles à chaque utilisateur. Réserver les comptes d’automatisation à leur usage.

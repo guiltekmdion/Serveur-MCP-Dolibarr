@@ -9,14 +9,16 @@ use Dolibarr\McpServer\Tools\ContactTools;
 /** Édition ciblée des ventes. Les contrôles de pièce et de transaction sont ceux de SalesTools. */
 trait SalesEditing
 {
-    private function marginAccess(\Propal|\Commande|\Facture $doc): void
+    private function marginAccess(\Propal|\Commande|\Facture $doc, bool $required): bool
     {
         global $user;
         $author = $doc instanceof \Facture ? $doc->fk_user_author : $doc->user_author_id;
-        if (!isModEnabled('margin') || !$user->hasRight('margins', 'liretous') || !$user->hasRight('margins', 'creer')
-            || ((int) $author !== (int) $user->id && !$user->hasRight('margins', 'read', 'all'))) {
+        $allowed = isModEnabled('margin') && $user->hasRight('margins', 'liretous') && $user->hasRight('margins', 'creer')
+            && ((int) $author === (int) $user->id || $user->hasRight('margins', 'read', 'all'));
+        if ($required && !$allowed) {
             throw new ToolCallException('Accès au coût d’achat et aux marges refusé.');
         }
+        return $allowed;
     }
 
     /** @return array<string,mixed> */
@@ -51,7 +53,8 @@ trait SalesEditing
                     throw new ToolCallException('Modifier le groupe de lignes dans Dolibarr.');
                 }
             }
-            if (!$this->simpleLine($line) || $revision !== $this->lineRevision($line)) {
+            $canViewMargins = $this->marginAccess($doc, $cost_price_ht !== null);
+            if (!$this->simpleLine($line) || $revision !== $this->lineRevision($line, $canViewMargins)) {
                 throw new ToolCallException('Ligne spéciale ou modifiée. Relire les lignes avant toute correction.');
             }
             $qty = $quantity ?? (float) $line->qty;
@@ -59,7 +62,6 @@ trait SalesEditing
             $discount = $discount_percent ?? (float) $line->remise_percent;
             $desc = $description === null ? (string) $line->desc : Access::text($description, 4000);
             if ($cost_price_ht !== null) {
-                $this->marginAccess($doc);
                 if (!is_finite($cost_price_ht) || $cost_price_ht < 0 || !empty($line->fk_fournprice)) {
                     throw new ToolCallException('Coût HT positif ou nul sans tarif fournisseur lié requis.');
                 }
@@ -138,10 +140,15 @@ trait SalesEditing
             && empty($line->special_code) && empty($line->fk_remise_except) && empty($line->fk_parent_line);
     }
 
-    private function lineRevision(\CommonObjectLine $line): string
+    private function lineRevision(\CommonObjectLine $line, bool $includeCost): string
     {
-        return hash('sha256', serialize([$line->id, $line->rang ?? null, $line->fk_product, $line->desc, $line->qty,
-            $line->subprice, $line->tva_tx, $line->remise_percent, $line->total_ttc]));
+        $values = [$line->id, $line->rang ?? null, $line->fk_product, $line->desc, $line->qty,
+            $line->subprice, $line->tva_tx, $line->remise_percent, $line->total_ttc];
+        // Un utilisateur sans droits de marge ne reçoit aucune empreinte du coût.
+        if ($includeCost) {
+            $values[] = $line->pa_ht ?? null;
+        }
+        return hash('sha256', serialize($values));
     }
 
     /** @return array<string,int> */

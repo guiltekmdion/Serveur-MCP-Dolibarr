@@ -34,16 +34,15 @@ class ThirdPartyTools
         }
     }
 
-    /**
-     * Verifie que l'objet charge est accessible dans l'entite courante et,
-     * pour un utilisateur externe, qu'il correspond bien a son tiers.
-     *
-     * @param \Societe $obj Tiers charge
-     * @return void
-     */
-    private function assertAccess(\Societe $obj): void
+    private function loadParty(int $id): \Societe
     {
-        Access::party((int) $obj->id);
+        global $db;
+        Access::party($id);
+        $obj = new \Societe($db);
+        if ($obj->fetch($id) <= 0) {
+            throw new ToolCallException('Objet introuvable ou accès refusé.');
+        }
+        return $obj;
     }
 
     /**
@@ -103,14 +102,9 @@ class ThirdPartyTools
     #[McpTool(name: 'thirdparty_get', description: 'Consulter un tiers par son identifiant.')]
     public function get(int $id): array
     {
-        global $db, $user;
         $this->requireRight('societe', 'lire');
 
-        $obj = new \Societe($db);
-        if ($obj->fetch(Access::id($id)) <= 0) {
-            throw new ToolCallException('Tiers introuvable: '.$id);
-        }
-        $this->assertAccess($obj);
+        $obj = $this->loadParty($id);
 
         return array(
             'id' => (int) $obj->id,
@@ -186,11 +180,7 @@ class ThirdPartyTools
         global $db, $user;
         $this->requireRight('societe', 'creer');
 
-        $obj = new \Societe($db);
-        if ($obj->fetch(Access::id($id)) <= 0) {
-            throw new ToolCallException('Tiers introuvable: '.$id);
-        }
-        $this->assertAccess($obj);
+        $obj = $this->loadParty($id);
 
         if ($name === null && $email === null && $address === null && $zip === null && $town === null && $phone === null
             && $payment_term_id === null && $payment_type_id === null) {
@@ -237,14 +227,10 @@ class ThirdPartyTools
     #[McpTool(name: 'thirdparty_delete', description: 'Supprimer un tiers après accord explicite de l’utilisateur.')]
     public function delete(int $id): array
     {
-        global $db, $user;
+        global $user;
         $this->requireRight('societe', 'supprimer');
 
-        $obj = new \Societe($db);
-        if ($obj->fetch(Access::id($id)) <= 0) {
-            throw new ToolCallException('Tiers introuvable: '.$id);
-        }
-        $this->assertAccess($obj);
+        $obj = $this->loadParty($id);
 
         if ($obj->delete($id, $user) <= 0) {
             throw new ToolCallException('Echec suppression.');

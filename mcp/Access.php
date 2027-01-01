@@ -7,7 +7,7 @@ use Mcp\Server\Exception\ToolCallException;
 /** Garde commune. Les noms de colonnes et requêtes viennent exclusivement du module. */
 final class Access
 {
-    public const VERSION = "1.15.0";
+    public const VERSION = "1.15.1";
 
     public static function can(string $module, string $right, ?string $subright = null): bool
     {
@@ -134,6 +134,22 @@ final class Access
     public static function one(string $sql): array
     {
         return self::rows($sql, 1)['rows'][0] ?? throw new ToolCallException('Objet introuvable ou accès refusé.');
+    }
+
+    /** Appeler après verrouillage et contrôle du bon, avant sa clôture native. */
+    public static function checkStockBeforeClose(string $origin, int $id): void
+    {
+        $atValidation = match ($origin) {
+            'reception' => getDolGlobalInt('STOCK_CALCULATE_ON_RECEPTION'),
+            'shipping' => getDolGlobalInt('STOCK_CALCULATE_ON_SHIPMENT'),
+            default => throw new ToolCallException('Origine de mouvement inconnue.'),
+        };
+        // Une relecture du bon ne suffit pas si le réglage a changé depuis sa validation.
+        $movements = self::rows('SELECT rowid FROM '.MAIN_DB_PREFIX.'stock_mouvement'
+            ." WHERE origintype = '$origin' AND fk_origin = ".self::id($id), 1);
+        if ((bool) $movements['count'] !== (bool) $atValidation) {
+            throw new ToolCallException('Mouvement de stock incohérent avec le paramétrage actuel. Contrôler le bon et son historique avant clôture.');
+        }
     }
 
     /** @param callable():int $operation */

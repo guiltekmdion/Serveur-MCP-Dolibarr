@@ -187,9 +187,7 @@ final class SalesTools
     {
         global $user;
         $doc = $this->load($kind, $id, $ref, $ref_ext);
-        if ($with_margins) {
-            $this->marginAccess($doc);
-        }
+        $canViewMargins = $this->marginAccess($doc, $with_margins);
         $data = [
             'customer_ref' => $doc->ref_client, 'payment_term_id' => $doc->cond_reglement_id,
             'payment_method_id' => $doc->mode_reglement_id,
@@ -218,7 +216,7 @@ final class SalesTools
                 'total_ht' => $line->total_ht, 'total_ttc' => $line->total_ttc,
             ];
             if ((int) $doc->status === 0 && $this->simpleLine($line)) {
-                $record['revision'] = $this->lineRevision($line);
+                $record['revision'] = $this->lineRevision($line, $canViewMargins);
             }
             if ($with_margins) {
                 $record['cost_price_ht'] = $line->pa_ht;

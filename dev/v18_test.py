@@ -48,6 +48,9 @@ def main():
         if os.getenv("DEMO_MARGINS") == "1":
             call("sales_update_line", **check, line_id=target, revision=after["lines"][3]["revision"], cost_price_ht=30)
             margins = get(with_margins=True)["lines"][3]
+            assert margins["revision"] != after["lines"][3]["revision"]
+            call("sales_update_line", **check, line_id=target, revision=after["lines"][3]["revision"], cost_price_ht=52, reject=True)
+            assert float(get(with_margins=True)["lines"][3]["cost_price_ht"]) == 30
             assert float(margins["cost_price_ht"]) == 30 and float(margins["margin_percent"]) == 50, margins
             call("sales_update_line", **check, line_id=target, revision=margins["revision"], description="Matériel modifié")
             assert float(get(with_margins=True)["lines"][3]["cost_price_ht"]) == 30

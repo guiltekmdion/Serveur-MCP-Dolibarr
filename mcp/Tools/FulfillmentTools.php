@@ -505,6 +505,9 @@ final class FulfillmentTools
             }
             Access::party((int) $rows[0]->fk_soc);
             $orderId = Access::id((int) $rows[0]->order_id);
+            if ($close) {
+                Access::checkStockBeforeClose('shipping', $id);
+            }
             if (!$close || $deduct) {
                 $this->checkShipment($id, $orderId, $deduct || getDolGlobalString('STOCK_MUST_BE_ENOUGH_FOR_SHIPMENT'));
             }
