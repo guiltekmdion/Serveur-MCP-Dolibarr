@@ -1,14 +1,14 @@
-# Serveur MCP pour Dolibarr · 1.15.1
+# Serveur MCP pour Dolibarr · 1.16.0
 
 Module PHP natif pour interroger et piloter Dolibarr depuis un client [MCP](https://modelcontextprotocol.io/). Le serveur utilise les classes métier de l’ERP et le [SDK PHP officiel](https://github.com/modelcontextprotocol/php-sdk). Il n’embarque ni agent autonome ni service Node.
 
 **[Mode compact](#mode-compact)** · **[Recette du socle 1.7](docs/RECETTE-1.7.md)** · **[Connexion OAuth](docs/OAUTH.md)** · **[Opérations avancées et limites de l’API](docs/API-24.md)** · **[Catalogue des 198 outils](docs/CATALOGUE.md)** · **[Audit des 50 cas](docs/AUDIT-MCP.md)** · **[Démo et tests](https://github.com/guiltekmdion/Serveur-MCP-Dolibarr/tree/main/demo)**
 
-Dernières versions · [1.15](docs/V115.md) · [1.14](docs/V114.md) · [1.13](docs/V113.md) · [1.12](docs/V112.md) · [1.11](docs/V111.md) · [1.10](docs/V110.md) · [1.9](docs/V19.md) · [1.8](docs/V18.md)
+Dernières versions · [1.16](docs/QUALITE.md) · [1.15](docs/V115.md) · [1.14](docs/V114.md) · [1.13](docs/V113.md) · [1.12](docs/V112.md) · [1.11](docs/V111.md) · [1.10](docs/V110.md) · [1.9](docs/V19.md) · [1.8](docs/V18.md)
 
 ## Installation et mise à jour
 
-La version 1.15 requiert **Dolibarr 24.0 ou ultérieur et PHP 8.2 ou ultérieur**. La recette est réalisée sur Dolibarr 24.0.4. Pour une installation depuis les sources, utiliser Composer 2.
+La version 1.16 requiert **Dolibarr 24.0 ou ultérieur et PHP 8.2 ou ultérieur**. La recette est réalisée sur Dolibarr 24.0.4. Pour une installation depuis les sources, utiliser Composer 2.
 
 ```bash
 cd htdocs/custom
@@ -20,7 +20,7 @@ composer check-platform-reqs --no-dev
 
 Pour une mise à jour, remplacer les fichiers du module puis exécuter les deux commandes Composer dans son répertoire. Reconnecter les clients pour rafraîchir le catalogue. Le SDK 0.10 prend en charge les sessions MCP 2025-11-25 et les requêtes autonomes 2026-07-28.
 
-Pour fabriquer le paquet installable depuis les sources, lancer `bash dev/package.sh /tmp/distribution` avec Composer, zip et unzip. L’archive `module_mcpserver-1.15.1.zip` contient les dépendances de production. Installer cette archive dans Dolibarr via **Configuration → Modules/Applications → Déployer/Installer un module externe**.
+Pour fabriquer le paquet installable depuis les sources, lancer `bash dev/package.sh /tmp/distribution` avec Composer, zip et unzip. L’archive `module_mcpserver-1.16.0.zip` contient les dépendances de production. Installer cette archive dans Dolibarr via **Configuration → Modules/Applications → Déployer/Installer un module externe**.
 
 1. Activer **API REST**, **Serveur MCP** et les modules métier nécessaires.
 2. Attribuer **Accéder au serveur MCP** et les droits métier utiles à chaque utilisateur. Réserver les comptes d’automatisation à leur usage.
@@ -93,16 +93,16 @@ Dans **Serveur MCP → Réglages**, cocher les domaines utiles à l’entité pu
 
 | Sélection de référence | Outils | Octets de la réponse JSON-RPC `tools/list` |
 |---|---:|---:|
-| Tous les domaines | 198 | 109 855 |
+| Tous les domaines | 198 | 110 508 |
 | Compact, tous les domaines | 6 | 2 834 |
 | Tiers et contacts | 13 | 6 826 |
 | Tiers et contacts sans droit de modification | 6 | 2 452 |
-| Tiers et ventes | 59 | 33 889 |
+| Tiers et ventes | 59 | 34 466 |
 | Socle seul | 2 | 934 |
-| Tous les domaines, OAuth en lecture seule | 93 | 44 610 |
+| Tous les domaines, OAuth en lecture seule | 93 | 44 762 |
 | Compact, OAuth lecture seule | 5 | 2 306 |
 
-Mesures du SDK avec la configuration simulée de `dev/catalog_test.php`. Le volume réellement chargé dans le contexte dépend du client. L’aide complète et les fichiers sont récupérés à la demande. Les réponses de recherche, les schémas demandés et les résultats métier ont un coût supplémentaire. Pour un petit catalogue, le mode standard peut être plus léger. Le profil externe de trois outils passe par exemple de 1 330 à 1 912 octets en mode compact.
+Mesures du SDK avec la configuration simulée de `dev/catalog_test.php`. Le volume réellement chargé dans le contexte dépend du client. L’aide complète et les fichiers sont récupérés à la demande. Les réponses de recherche, les schémas demandés et les résultats métier ont un coût supplémentaire. Pour un petit catalogue, le mode standard peut être plus léger. Le profil externe de trois outils passe par exemple de 1 331 à 1 913 octets en mode compact.
 
 Pour créer et valider des livraisons, sélectionner **Expéditions**, **Ventes** et **Produits, services, stocks et entrepôts**. La facturation par expédition nécessite **Expéditions** et **Ventes**. L’enregistrement d’un virement client requiert **Ventes** et **Banque et comptabilité**. Sans domaine, un utilisateur interne autorisé garde `server_info` et `dolibarr_help`.
 

@@ -75,12 +75,36 @@ function verifyCompactSearch(array $tools): void
         'historique des règlements' => ['invoice_payment_list'],
         'ajouter une ligne de contrat' => ['contract_save_line'],
         'dépenses' => ['expense_report_get'],
+        'prolonger un devis' => ['proposal_set_validity'],
+        'décaler la date limite du devis' => ['proposal_set_validity'],
+        'quelle est la date limite du devis ?' => ['proposal_get'],
+        'créer un sous-total dans un devis' => ['sales_add_subtotal'],
+        'ajoute un sous-total à la commande' => ['sales_add_subtotal'],
+        'crée une section dans la facture' => ['sales_add_title'],
+        'créer une ligne de devis' => ['proposal_add_line'],
+        'quel est le reste à livrer ?' => ['order_get'],
+        'combien reste-t-il à expédier sur la commande ?' => ['order_get'],
+        'consulter le reliquat de livraison' => ['order_get'],
+        'créer une expédition du reliquat' => ['shipment_create'],
+        'passe ce devis en commande' => ['order_from_proposal'],
+        'transforme mon devis accepté en commande' => ['order_from_proposal'],
+        'facture ce qui a été livré' => ['shipment_billing_preview', 'invoice_from_shipment'],
+        'passe le devis en refusé' => ['proposal_close'],
+        'remets le devis en brouillon' => ['sales_to_draft'],
+        'combien me doit ce client ?' => ['thirdparty_outstanding'],
+        'ajoute 30 min sur cette tâche' => ['task_log_time'],
+        'quelles factures restent impayées ?' => ['invoice_list'],
+        'lister les devis refusés' => ['proposal_list'],
     ];
     foreach ($cases as $query => $expected) {
         $result = CompactSearch::search($tools, $query, count($expected));
         verify(array_column($result['tools'], 'name') === $expected, 'Classement à revoir pour « '.$query.' » '.json_encode(array_column($result['tools'], 'name')));
     }
 
+    $writes = array_filter($tools, static fn (Tool $tool): bool => $tool->annotations->readOnlyHint === false);
+    foreach (['reste à livrer', 'quels devis sont refusés ?', 'combien me doit ce client ?', 'affiche les délais de livraison'] as $query) {
+        verify(CompactSearch::search($writes, $query)['total'] === 0, 'Écriture suggérée pour une lecture : '.$query);
+    }
     $reads = array_filter($tools, static fn (Tool $tool): bool => $tool->annotations->readOnlyHint === true);
     verify(CompactSearch::search($reads, 'invoice_from_shipment')['total'] === 0, 'Identifiant masqué remplacé par un autre');
     foreach (CompactSearch::search($reads, 'facturation partielle')['tools'] as $entry) {

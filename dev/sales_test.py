@@ -4,7 +4,7 @@ from datetime import date, timedelta
 
 
 def main():
-    from integration import args, call, token
+    from integration import args, call, invalid_call, rejected, token
 
     if not args.write_demo:
         raise SystemExit("Une démo jetable et --write-demo sont nécessaires.")
@@ -70,7 +70,12 @@ def main():
         request = dict(id=proposal, decision=decision, expected_ref=validated["ref"])
         total = float(validated["total_ttc"])
         call("proposal_close", **request, expected_total_ttc=total + 1, reject=True)
-        call("proposal_close", **dict(request, decision="maybe"), expected_total_ttc=total, reject=True)
+        invalid = dict(request, decision="maybe", expected_total_ttc=total)
+        if args.compact:
+            invalid_call("dolibarr_write", name="proposal_close", arguments=invalid)
+        else:
+            invalid_call("proposal_close", **invalid)
+        rejected["proposal_close"] += 1
         call("proposal_close", **dict(request, expected_ref=created["ref"]), expected_total_ttc=total, reject=True)
         call("proposal_close", **request, expected_total_ttc=total, reason="<b>Motif</b>", reject=True)
         response = call("proposal_close", **request, expected_total_ttc=total, reason="Réponse du client " + token)

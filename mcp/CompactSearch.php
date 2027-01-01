@@ -15,8 +15,10 @@ final class CompactSearch
         'invoice' => 'facture facturer facturation billing invoicing bill',
         'shipment' => 'expedition expedier expedie livraison livrer livre shipping delivery deliveries bl',
         'order' => 'commande commander ordre', 'supplier' => 'fournisseur achat purchase vendor',
+        'remaining' => 'reliquat reste restent restant restante', 'outstanding' => 'encours creance doit doivent',
+        'draft' => 'brouillon', 'revert' => 'remettre remet remets repasser repasse retour',
         'sale' => 'vente', 'title' => 'titre section', 'line' => 'ligne',
-        'reminder' => 'relance relancer rappel', 'validity' => 'validite expiration prolonger expiry',
+        'reminder' => 'relance relancer rappel', 'validity' => 'validite expiration prolonger prolonge proroger expiry',
         'refuse' => 'refus refuser refusee refused reject rejection decline', 'accept' => 'accepter accepte accepted signer',
         'close' => 'clore cloture cloturer decision', 'validate' => 'valider', 'approve' => 'approuver approbation approval',
         'transfer' => 'virement virer paiement payer reglement encaisser payment',
@@ -26,16 +28,17 @@ final class CompactSearch
         'product' => 'produit article', 'price' => 'prix tarif', 'warehouse' => 'entrepot',
         'stock' => 'inventory inventaire', 'movement' => 'mouvement correction ajustement move',
         'agenda' => 'rdv rendez evenement calendrier appointment calendar', 'contract' => 'contrat',
-        'project' => 'projet', 'task' => 'tache', 'time' => 'temps duree', 'status' => 'statut etat',
+        'project' => 'projet', 'task' => 'tache', 'time' => 'temps duree min minute heure',
+        'log' => 'saisir saisis pointer', 'status' => 'statut etat',
         'user' => 'utilisateur', 'member' => 'adherent membre', 'subscription' => 'cotisation',
         'holiday' => 'conge absence leave', 'category' => 'categorie categories',
         'merge' => 'fusion fusionner', 'opportunity' => 'opportunite opportunities', 'assign' => 'affecter affectation',
         'knowledge' => 'connaissance', 'dictionary' => 'dictionnaire dictionaries', 'variant' => 'variante declinaison',
         'document' => 'fichier file pdf jointe attachment', 'build' => 'generer produire generate',
         'attach' => 'joindre deposer upload', 'download' => 'telecharger',
-        'create' => 'creer creation nouveau nouvelle', 'add' => 'ajouter ajout', 'send' => 'envoyer envoi',
-        'update' => 'modifier modification changer edit', 'delete' => 'supprimer suppression remove',
-        'get' => 'lire consulter afficher detail read show',
+        'create' => 'creer cree creation nouveau nouvelle', 'add' => 'ajouter ajoute ajout inserer insere', 'send' => 'envoyer envoi',
+        'update' => 'modifier modifie modification changer change edit', 'delete' => 'supprimer suppression remove',
+        'get' => 'lire consulter afficher affiche montre detail read show',
         'list' => 'lister liste chercher recherche rechercher trouver retrouver search find',
         'preview' => 'apercu previsualiser previsualisation simuler simulation', 'partial' => 'partiel partielle',
     ];
@@ -109,8 +112,30 @@ final class CompactSearch
     private static function rank(array $tools, string $query): array
     {
         $terms = self::terms($query);
+        if (isset($terms['remaining'], $terms['shipment']) && !isset($terms['create']) && !isset($terms['add'])) {
+            // Le reliquat à livrer est renvoyé par order_get, pas par l'expédition.
+            $terms['order'] = $terms['get'] = true;
+        }
+        // Une demande de consultation ne doit pas suggérer une écriture,
+        // même si le document demandé est absent du catalogue autorisé.
+        $read = isset($terms['get']) || isset($terms['list'])
+            || preg_match('/^(?:quels?|quelles?|combien|quand|où en|ou en)\b/u', $query);
+        if (isset($terms['proposal'], $terms['date'], $terms['limite'])) {
+            $terms['validity'] = true;
+        }
         if (isset($terms['subtotal'])) {
             $terms['title'] = true;
+        }
+        // Un élément ajouté à une pièce existante utilise une opération add.
+        if (isset($terms['create']) && (isset($terms['title']) || isset($terms['line']))) {
+            unset($terms['create']);
+            $terms['add'] = true;
+        }
+        if (isset($terms['draft'], $terms['revert'])) {
+            $terms['sale'] = true;
+        }
+        if (isset($terms['task'], $terms['time'], $terms['add'])) {
+            $terms['log'] = true;
         }
         if (isset($terms['project'], $terms['close'])) {
             $terms['status'] = true;
@@ -118,13 +143,13 @@ final class CompactSearch
         if (isset($terms['validation'])) {
             $terms['validate'] = true;
         }
-        if (isset($terms['add']) && !isset($terms['line'])) {
+        if (isset($terms['add']) && !isset($terms['line']) && !isset($terms['title'])) {
             $terms['create'] = true;
         }
         if (isset($terms['due'], $terms['thirdparty'])) {
             $terms['invoice'] = true;
         }
-        if (isset($terms['proposal']) && (isset($terms['refuse']) || isset($terms['accept']))) {
+        if (isset($terms['proposal']) && !isset($terms['order']) && (isset($terms['refuse']) || isset($terms['accept']))) {
             $terms['close'] = true;
         }
         if (isset($terms['invoice'], $terms['partial']) && !isset($terms['transfer'])) {
@@ -133,6 +158,9 @@ final class CompactSearch
 
         $scores = $multi = [];
         foreach ($tools as $name => $tool) {
+            if ($read && !$tool->annotations?->readOnlyHint) {
+                continue;
+            }
             $keywords = self::terms($name);
             $description = self::terms($tool->description ?? '');
             $hits = count(array_intersect_key($terms, $keywords + $description));
