@@ -62,7 +62,7 @@ Activez **Réglages → Mode compact (recherche à la demande)**, puis actualise
 
 Demandez par exemple « Repère le client et les produits, demande-moi de trancher en cas de doute, puis montre-moi la validation du devis sans l’exécuter. » L’opération de lecture `dolibarr_preview` vérifie les paramètres et indique si un accord web sera nécessaire. En mode compact, elle passe par `dolibarr_read`.
 
-Dans **Réglages → Ventes de l’entité**, activez le [mode strict et les contrôles commerciaux](docs/DEMARRAGE.md#vérifier-une-vente) pour faire refuser une référence manquante, un brouillon modifié ou une remise excessive. Le mode strict est facultatif. En 2.7, s’il est actif, les clients aux noms proches et les articles de même libellé exigent un accord web, même en accès Direct.
+Dans **Réglages → Ventes de l’entité**, activez le [mode strict et les contrôles commerciaux](docs/DEMARRAGE.md#vérifier-une-vente) pour faire refuser une référence manquante, un brouillon modifié ou une remise excessive. Le mode strict est facultatif. En 2.7, s’il est actif, un accord web est requis pour les clients aux noms proches, les articles de libellé partagé ou absent et les ajouts quand un client possède plusieurs brouillons du même type, même en accès Direct.
 
 ## Du devis à la facture
 

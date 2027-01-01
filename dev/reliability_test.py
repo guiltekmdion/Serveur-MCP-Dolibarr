@@ -152,10 +152,27 @@ def strict_choices(web, first, party, other, second_party, item, ref, line):
     assert "selection_warning" not in preview("proposal_create", choice)
     free = write("proposal_create", **choice)["structuredContent"]["id"]
     assert free > 0 and "price_context" not in call("proposal_get", id=free)
-    call("proposal_add_line", id=free, description="Assistance", quantity=1, unit_price_ht=100, vat_rate=20)
+    values = dict(description="Assistance", quantity=1, unit_price_ht=100, vat_rate=20)
+    assert "selection_warning" not in preview("proposal_add_line", dict(id=free, **values))
+    assert not write("proposal_add_line", id=free, **values).get("isError")
     draft = call("proposal_get", id=free)
     assert draft["lines"][0]["product_id"] == 0 and float(draft["lines"][0]["unit_price_ht"]) == 100
     assert "product_id = 0" in draft["price_context"] and "aucun article" in draft["price_context"]
+    # L’assistant a gardé le dernier brouillon créé au lieu du numéro demandé.
+    recent = call("proposal_create", **choice)["id"]
+    recent_ref = call("proposal_get", id=recent)["ref"]
+    wrong = dict(id=recent, **values)
+    assert "brouillons" in preview("proposal_add_line", wrong, web_approval=True)["selection_warning"]
+    pending = required(write("proposal_add_line", **wrong))
+    assert pending and not call("proposal_get", id=recent)["lines"]
+    decide(pending, "deny", expected=recent_ref)
+    assert "MCP_APPROVAL_DENIED" in str(write("proposal_add_line", **wrong))
+    target = dict(id=free, **values)
+    pending = required(write("proposal_add_line", **target))
+    assert pending
+    decide(pending, "approve", expected=draft["ref"])
+    assert not write("proposal_add_line", **target).get("isError")
+    assert len(call("proposal_get", id=free)["lines"]) == 2 and not call("proposal_get", id=recent)["lines"]
 
 
 def validate_once(doc):

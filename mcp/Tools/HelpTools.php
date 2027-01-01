@@ -58,7 +58,7 @@ final class HelpTools
             [
                 'Dans Commercial → Propositions commerciales, choisissez Nouvelle proposition et sélectionnez le tiers.',
                 'Ajoutez les lignes, vérifiez prix HT, quantités, remises, TVA et durée de validité. Relisez le TTC avant de valider.',
-                'En MCP, relisez le brouillon. Vérifiez les alertes de review avec l’utilisateur et corrigez tout blocage. Passez review.revision dans expected_revision pour valider la version relue.',
+                'Pour savoir si un devis peut être validé, lisez proposal_get. Si review.blocking contient un motif, la validation est bloquée même avec le droit de valider. Présentez les alertes de review à l’utilisateur. Passez review.revision dans expected_revision pour valider la version relue.',
                 'La date limite est incluse. Corrigez la validité sur le brouillon. Une fois le devis validé, attendez la décision effective du client.',
                 'Après réponse du client, utilisez Accepter/Refuser. Saisissez le motif éventuel. Un devis expiré peut être refusé mais ne doit pas être accepté par le MCP. Vérifiez les pièces liées avant toute conversion.',
             ],

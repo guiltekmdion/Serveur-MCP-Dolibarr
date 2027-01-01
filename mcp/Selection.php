@@ -2,6 +2,7 @@
 
 namespace Dolibarr\McpServer;
 
+use Dolibarr\McpServer\Tools\SalesTools;
 use Mcp\Server\Exception\ToolCallException;
 
 /** Ne jamais déduire une identité d’une page de recherche tronquée. */
@@ -96,11 +97,16 @@ final class Selection
             }
             return self::customerIdentity($args['thirdparty_id'], $args['expected_customer'], false);
         }
-        if (in_array($operation, ['proposal_add_line', 'order_add_line', 'invoice_add_line'], true) && isset($args['product_id'])) {
-            if (!is_int($args['product_id']) || !is_string($args['expected_product_ref'] ?? null)) {
+        if (in_array($operation, ['proposal_add_line', 'order_add_line', 'invoice_add_line'], true)) {
+            if (!is_int($args['id'] ?? null)) {
+                throw new ToolCallException('Relire le brouillon demandé et confirmer son identifiant.');
+            }
+            if (isset($args['product_id']) && (!is_int($args['product_id']) || !is_string($args['expected_product_ref'] ?? null))) {
                 throw new ToolCallException('Vérifier la référence et fournir expected_product_ref.');
             }
-            return self::productIdentity($args['product_id'], $args['expected_product_ref'], false)['identity'];
+            $product = isset($args['product_id'])
+                ? self::productIdentity($args['product_id'], $args['expected_product_ref'], false)['identity'] : null;
+            return self::lineIdentity(explode('_', $operation)[0], $args['id'], $product, false);
         }
         return null;
     }
@@ -164,12 +170,31 @@ final class Selection
         ];
     }
 
-    /** @return 0|1 */
-    public static function product(int $id, ?string $expectedProductRef): int
+    /** @param array<string,string>|null $product
+     * @return array<string,string>|null
+     */
+    private static function lineIdentity(string $kind, int $id, ?array $product, bool $lock): ?array
     {
-        $product = self::productIdentity($id, $expectedProductRef, true);
-        self::recheck($product['identity']);
-        return $product['type'];
+        if (getDolGlobalString('MCPSERVER_STRICT_SALES') !== '1') {
+            return null;
+        }
+        $draft = (new SalesTools())->draftChoice($kind, $id, $lock);
+        if ($draft === null) {
+            return $product;
+        }
+        if ($product !== null) {
+            $draft['reason'] .= ' '.$product['reason'];
+            $draft += $product;
+        }
+        return $draft;
+    }
+
+    /** @return 0|1|null */
+    public static function line(string $kind, int $id, ?int $productId, ?string $expectedProductRef): ?int
+    {
+        $product = $productId !== null ? self::productIdentity($productId, $expectedProductRef, true) : null;
+        self::recheck(self::lineIdentity($kind, $id, $product['identity'] ?? null, true));
+        return $product['type'] ?? null;
     }
 
     /** @return array{type:0|1,identity:array<string,string>|null} */

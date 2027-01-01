@@ -72,16 +72,19 @@ Le contrôle porte sur la valeur absolue de chaque opération. Les créations de
 3. Passez le nom exact ou le code du client dans `expected_customer` pour créer un devis, une commande ou une facture client. Pour ajouter un article du catalogue, passez sa référence dans `expected_product_ref` avec `product_id`. Les lignes libres restent possibles. Même hors mode strict, deux noms identiques parmi les tiers visibles exigent un code unique. Deux libellés identiques exigent la référence.
 4. Relisez le brouillon avec `proposal_get`, `order_get` ou `invoice_get`. Contrôlez les dates, les lignes, les sous-totaux et le TTC. Présentez `review.warnings` à l’utilisateur et résolvez `review.blocking`. Transmettez `review.revision` dans `expected_revision` pour `sales_validate`. Après tout changement, relisez la pièce et faites confirmer la nouvelle version. Une révision fournie est toujours vérifiée, même hors mode strict.
 
+Une opération visible indique que le compte peut la demander. Pour répondre à « Puis-je valider ce devis ? », lisez le brouillon avec `proposal_get`. Si `review.blocking` contient un motif, expliquez le blocage. Sinon, contrôlez les règles avec `dolibarr_preview`. Une question sur la faisabilité ne vaut jamais autorisation d’écrire.
+
 ### Quand le choix demande un accord
 
-En **mode strict**, même en accès Direct, une décision web est requise dans deux cas.
+En **mode strict**, même en accès Direct, une décision web est requise dans trois cas.
 
 - À la création d’un devis, d’une commande ou d’une facture client standard, une autre fiche visible présente le même début de nom. Le serveur compare les deux premiers mots si le nom en comporte au moins trois, sinon le premier mot. Le préfixe retenu doit correspondre au nom complet d’une autre fiche ou être suivi d’une espace. Les noms identiques nécessitent toujours un code client unique.
+- À l’ajout d’une ligne, même libre, ce client possède plusieurs brouillons standard du même type dans l’entité. Relisez le numéro demandé, le tiers et le total actuel. N’utilisez jamais le dernier brouillon par défaut.
 - À l’ajout d’un article du catalogue, le libellé est vide ou partagé avec un autre article visible. Vérifiez la référence, la quantité et le tarif avant d’approuver.
 
 Par exemple, « Atelier Boréal Tours » et « Atelier Boréal Blois » nécessitent une confirmation, même avec le bon code. L’aperçu indique le motif dans `selection_warning`. Contrôlez la ville, le code et la pièce demandée. Après accord, l’assistant reprend une seule fois les mêmes paramètres et la même clé. La décision vaut pour cette opération, sans autorisation permanente du client ou de l’article. Un refus ne doit pas être contourné par une ligne libre.
 
-Le rapprochement repose sur les libellés des fiches visibles. Des noms différents peuvent désigner le même groupe, et des noms proches peuvent désigner des clients sans lien. Si chaque création doit être confirmée, réglez **Accord web** sur les trois créations dans **Confirmations**. Les lignes libres et les conversions depuis une pièce existante ne passent pas par cette vérification de sélection.
+Le rapprochement repose sur les libellés des fiches visibles. Des noms différents peuvent désigner le même groupe, et des noms proches peuvent désigner des clients sans lien. Si chaque création doit être confirmée, réglez **Accord web** sur les trois créations dans **Confirmations**. Une ligne libre ne déclenche pas la vérification du catalogue. Les conversions depuis une pièce existante restent hors de ces trois vérifications.
 
 ### Contrôler les prix
 
