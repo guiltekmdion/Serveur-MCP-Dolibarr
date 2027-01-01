@@ -4,7 +4,7 @@
 
 Prévoyez **Dolibarr 24.0+**, **PHP 8.2+**, un compte administrateur pour le déploiement et un utilisateur interne restreint pour les essais. Sur une installation existante, consultez d’abord les [notes de migration](../CHANGELOG.md).
 
-1. Dans **Configuration → Modules/Applications → Déployer/Installer un module externe**, chargez `module_mcpserver-2.4.0.zip` avec ses dépendances. Si vous avez les sources, suivez [l’installation avec Composer](../README.md#installation-et-mise-à-jour).
+1. Dans **Configuration → Modules/Applications → Déployer/Installer un module externe**, chargez `module_mcpserver-2.5.0.zip` avec ses dépendances. Si vous avez les sources, suivez [l’installation avec Composer](../README.md#installation-et-mise-à-jour).
 2. Activez les modules **API REST**, **Tiers** et **Serveur MCP**. Dans les permissions de l’utilisateur de test, accordez **Accéder au serveur MCP** et la lecture des tiers.
 3. Ouvrez **Serveur MCP → Démarrage** dans l’entité à tester. Corrigez les prérequis signalés. Vérifiez que Dolibarr connaît sa véritable URL HTTPS, y compris derrière un proxy. Le diagnostic reste local et ne contacte aucun service extérieur.
 4. Sur une installation neuve, le serveur est fermé, tous les domaines sont cochés et le mode standard est sélectionné. Choisissez **Compact** (outils à la demande) ou **Standard** dans l’assistant, puis **Activer la lecture des tiers**. Ce bouton remplace les réglages de l’entité pour limiter le catalogue à **Tiers et contacts**, imposer la lecture seule et désactiver les envois et transferts de fichiers. Il exige déjà le profil **Observateur** et le domaine Tiers et contacts. Les restrictions par compte et application ne changent pas.
@@ -65,9 +65,34 @@ Dans **Réglages → Plafonds de l’entité**, saisissez les montants en devise
 
 Le contrôle porte sur la valeur absolue de chaque opération. Les créations de brouillons et les refus restent possibles. Plusieurs paiements distincts ne sont pas cumulés. Un accord ne permet jamais de dépasser un plafond. Un plafond actif bloque les montants invérifiables et les devises étrangères des opérations couvertes.
 
+## Configurer les confirmations
+
+Dans **Serveur MCP → Confirmations**, choisissez la cible puis cliquez sur **Afficher**. Sans réglage, les 69 opérations sensibles exigent toujours un accord web. Les 36 autres écritures peuvent s’exécuter directement si les droits le permettent. L’onglet **Autorisations** fixe les droits maximums. Un réglage de confirmation ne donne jamais un droit supplémentaire.
+
+**Exemple pour les devis jusqu’à 5 000 € TTC**
+
+1. Sélectionnez **Utilisateur Dolibarr**, saisissez son identifiant et cliquez sur **Afficher**. Pour une intégration unique, vous pouvez plutôt sélectionner son application OAuth.
+2. Recherchez « devis » et choisissez la ligne **Devis** `sales_validate.proposal`. Réglez-la sur **Direct jusqu’au seuil**, saisissez `5000` en devise de la société et enregistrez cette ligne.
+3. Vérifiez le compte et l’entité dans `server_info`. Si le compte dispose du droit de validation, un devis de 5 000 € TTC peut être validé depuis le client. À 5 000,01 €, un accord web est requis. Les commandes et les factures conservent leurs propres réglages.
+4. Pour revenir en arrière, choisissez **Hériter** sur cette ligne et enregistrez. Vérifiez les autres règles applicables. Pour imposer un accord dans tous les cas, sélectionnez **Accord web**.
+
+| Réglage | Effet pour une écriture autorisée |
+|---|---|
+| Interdit | Masque l’opération et bloque son exécution. Si plusieurs types de pièces partagent un outil, il reste visible pour les types permis. |
+| Accord web | Exige une décision personnelle à usage unique dans Dolibarr. |
+| Direct jusqu’au seuil | Inclut le montant saisi en valeur absolue. Au-delà ou sans montant connu, un accord web est demandé. Un montant réel incohérent bloque l’exécution. |
+| Direct | Aucune confirmation web du module. Videz le champ de seuil avant de choisir cette option. Le client IA peut encore demander une confirmation. |
+| Hériter | Retire le réglage de la cible. Sans aucune règle explicite, le comportement par défaut s’applique. |
+
+Les règles explicites de l’entité, des profils appliqués, du compte et de la connexion se cumulent. **Interdit** prime sur **Accord web**, puis sur le seuil le plus bas, puis sur **Direct**. Une règle de profil s’applique dès que l’entité, le compte ou la connexion utilise ce profil. La cible **Tous les profils personnalisés** concerne toutes les sélections personnalisées. La cible **Toutes les clés API** couvre toutes les connexions par clé de cette entité. Seul OAuth distingue les applications.
+
+Le seuil de confirmation est proposé pour les validations clients et fournisseurs, l’acceptation d’un devis, l’approbation et la passation d’une commande fournisseur, la validation d’un contrat, l’approbation d’une note de frais, les virements, le règlement ventilé, l’imputation d’un avoir et les cotisations. Sur une opération partagée, les autres décisions, par exemple un refus de devis, demandent l’accord web si le mode seuil est choisi. Pour l’activation d’un service, le total est connu seulement à l’exécution et aucun seuil de confirmation n’est proposé.
+
+Les [plafonds de l’entité](#plafonds-par-opération) bloquent tout dépassement, même après accord. Le mode Direct conserve les droits natifs, les contrôles de référence et de montant, les circuits de double validation, les options d’envoi et les protections contre les doublons. Conservez une validation humaine dans le client pour les actes sensibles. Si le client ne la propose pas, gardez **Accord web**.
+
 ## Approuver une opération
 
-Les écritures portant la mention **Accord web** dans **Autorisations** exigent une décision personnelle dans Dolibarr, notamment les validations, règlements et suppressions. Prévoyez un accès web au même compte. Cette confirmation n’instaure pas une validation par un second responsable.
+Lorsqu’un accord web est requis, utilisez le même compte Dolibarr que la connexion MCP. Cette confirmation n’instaure pas une validation par un second responsable.
 
 1. Si le serveur répond `MCP_APPROVAL_REQUIRED`, **aucune écriture n’a eu lieu**. L’assistant doit vous présenter le lien. Vérifiez le domaine et ouvrez-le vous-même avec le même compte dans la même entité.
 2. Contrôlez l’opération, les identifiants, les montants et les arguments. En cas de doute, choisissez **Refuser**. Après `MCP_APPROVAL_DENIED`, arrêtez.

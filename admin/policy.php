@@ -102,7 +102,7 @@ foreach ([true, false] as $read) {
             continue;
         }
         $selected = Policy::grants($profile === 'inherit' ? getDolGlobalString('MCPSERVER_POLICY', 'observer') : $profile, $name);
-        print '<p><label><input type="checkbox" name="allow[]" value="'.$name.'"'.($selected ? ' checked' : '').'> <code>'.$name.'</code>'.(Policy::needsApproval($name) ? ' · <strong>Accord web</strong>' : '').' · '.dol_escape_htmltag($description).'</label></p>';
+        print '<p><label><input type="checkbox" name="allow[]" value="'.$name.'"'.($selected ? ' checked' : '').'> <code>'.$name.'</code>'.(Policy::needsApproval($name) ? ' · <a href="confirmations.php?q='.$name.'">Accord web par défaut</a>' : '').' · '.dol_escape_htmltag($description).'</label></p>';
     }
     print '</details>';
 }

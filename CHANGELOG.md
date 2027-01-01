@@ -2,6 +2,10 @@
 
 Avant de déployer, sauvegardez le code, la base et les données de l’instance. Suspendez les automatisations. Lisez toutes les sections depuis votre version. Après mise à jour, vérifiez l’entité et les profils avec `server_info`, puis actualisez les catalogues des clients. [Reprendre les contrôles en lecture seule](docs/DEMARRAGE.md).
 
+## 2.5.0 · Confirmations par écriture
+
+Les 69 accords web par défaut sont conservés sans intervention. Le nouvel onglet [Confirmations](docs/DEMARRAGE.md#configurer-les-confirmations) permet de bloquer, de demander un accord, d’autoriser un accès direct ou de fixer un seuil sur les opérations compatibles. Les validations de devis, commandes et factures se règlent séparément. Aucune migration de table n’est nécessaire. Les demandes d’accord ouvertes avant la mise à jour doivent être représentées après vérification de la pièce.
+
 ## 2.4.0 · Démarrage
 
 Ouvrez **Démarrage** dans la configuration du module pour vérifier les prérequis. Consultez le [guide du premier accès](docs/DEMARRAGE.md) et les [exemples par client](docs/CLIENTS.md). Le [mode compact](README.md#mode-compact) reste optionnel.

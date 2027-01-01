@@ -87,7 +87,7 @@ Sur une démo jetable uniquement, `MCPSERVER_DEMO=1 php dev/demo_policy.php` imp
 <a id="accord"></a>
 ## 2.2 · Accords et plafonds
 
-Dans **Autorisations**, le repère **Accord web** indique les actions qui exigent un accord dans la session Dolibarr de l’utilisateur. C’est le cas notamment des validations, refus, suppressions, règlements et envois. Il s’agit d’une confirmation par le titulaire du compte. Les circuits de double validation natifs continuent de s’appliquer.
+Dans **Autorisations**, le repère **Accord web par défaut** indique les actions qui exigent normalement un accord dans la session Dolibarr de l’utilisateur. C’est le cas notamment des validations, refus, suppressions, règlements et envois. Il s’agit d’une confirmation par le titulaire du compte. Les circuits de double validation natifs continuent de s’appliquer.
 
 1. À la réponse `MCP_APPROVAL_REQUIRED`, aucune action métier n’a encore eu lieu. Présenter le lien sur le domaine de l’ERP au titulaire du compte. Ne jamais approuver pour lui.
 2. Ouvrir le lien avec le même compte, examiner la cible, les paramètres et le montant disponible, puis accepter ou refuser dans les cinq minutes suivant la création. L’ouverture du lien et l’accord seuls n’exécutent rien.
@@ -111,3 +111,10 @@ L’onglet **Journal**, réservé aux administrateurs internes, affiche les 100 
 Le serveur conserve l’heure, les identifiants du compte et de l’application, le nom de l’outil, l’état et, lorsqu’il est identifiable, un numéro d’objet. Aucun texte libre, argument complet, résultat métier, clé API ou jeton ne figure dans ce journal. Les noms des comptes sont résolus à l’affichage. Les requêtes écartées avant l’appel d’un outil et les recherches dans le catalogue compact ne sont pas couvertes.
 
 Conservation par défaut de sept jours UTC, réglable à 1, 7, 14 ou 30 jours. L’ancienne tranche est supprimée au prochain accès au journal après l’échéance. Deux fichiers de 1 Mio par jour au maximum sont conservés par entité, les appels les plus anciens pouvant être remplacés plus tôt. Le journal est local, modifiable par l’administrateur système. En cas d’échec de journalisation, un signalement part dans le journal technique de Dolibarr et le résultat métier est préservé.
+
+
+## 2.5 · Règles de confirmation
+
+Les [réglages de confirmation](DEMARRAGE.md#configurer-les-confirmations) se limitent aux écritures. En mode compact, le serveur contrôle le nom de l’opération métier et les arguments délégués. Le client ne choisit ni son profil ni son mode d’accord. Une règle invalide bloque l’opération concernée. Les seuils de confirmation sont vérifiés sur la demande puis sur les montants métier pendant la transaction.
+
+Sur une démo locale de recette complète avec les plafonds initialement vides, lancez `MCPSERVER_DEMO=1 python3 dev/confirmations_test.py --write-demo`, puis ajoutez `--compact` sur une démo neuve configurée pour ce mode. Ce test modifie les règles, les plafonds et des pièces fictives.

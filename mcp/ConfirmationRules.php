@@ -1,0 +1,107 @@
+<?php
+
+namespace Dolibarr\McpServer;
+
+use Mcp\Server\Exception\ToolCallException;
+
+/** Les règles de confirmation s’appliquent uniquement après le contrôle des droits. */
+final class ConfirmationRules
+{
+    /** La validation est partagée entre des documents de risques différents. */
+    public const KINDS = [
+        'sales_validate' => ['proposal' => 'Devis', 'order' => 'Commande client', 'invoice' => 'Facture client'],
+        'supplier_validate' => ['order' => 'Commande fournisseur', 'invoice' => 'Facture fournisseur'],
+    ];
+
+    public static function key(string $scope, string $operation): string
+    {
+        return 'MCPSERVER_CONFIRM_'.strtoupper($scope.'_'.str_replace('.', '__', $operation));
+    }
+
+    /** Une valeur invalide ne doit jamais lever un contrôle. */
+    public static function read(string $scope, string $operation): string
+    {
+        $rule = getDolGlobalString(self::key($scope, $operation), 'inherit');
+        if (in_array($rule, ['inherit', 'block', 'web', 'direct'], true)) {
+            return $rule;
+        }
+        if (str_starts_with($rule, 'limit:') && Limits::supportsApprovalThreshold(explode('.', $operation)[0])) {
+            try {
+                $amount = Limits::normalize(substr($rule, 6));
+                if ($amount !== '') {
+                    return 'limit:'.$amount;
+                }
+            } catch (ToolCallException) {
+                return 'block';
+            }
+        }
+        return 'block';
+    }
+
+    /** Parmi les règles explicites, priorité à l’interdiction puis à l’accord puis au seuil le plus bas. */
+    public static function resolve(string $operation): string
+    {
+        global $user;
+        $scopes = ['entity', 'U'.((int) $user->id), Policy::client()];
+        foreach (Policy::profiles() as $profile) {
+            if ($profile !== 'inherit') {
+                $scopes[] = 'profile_'.Policy::label($profile);
+            }
+        }
+        $choice = 'inherit';
+        foreach (array_unique($scopes) as $scope) {
+            $rule = self::read($scope, $operation);
+            if ($rule === 'block') {
+                return 'block';
+            }
+            if ($rule === 'inherit' || $choice === 'web') {
+                continue;
+            }
+            if ($rule === 'web' || $choice === 'inherit' || $choice === 'direct') {
+                $choice = $rule;
+                continue;
+            }
+            if (str_starts_with($rule, 'limit:') && (float) substr($rule, 6) < (float) substr($choice, 6)) {
+                $choice = $rule;
+            }
+        }
+        if ($choice !== 'inherit') {
+            return $choice;
+        }
+        return Policy::needsApproval(explode('.', $operation)[0]) ? 'web' : 'direct';
+    }
+
+    /**
+     * Le montant déclaré permet de demander l’accord avant tout effet. Si l’appel
+     * passe en direct sous un seuil, la pièce sera aussi contrôlée sous verrou.
+     * @param array<string,mixed> $arguments
+     */
+    public static function check(string $name, array $arguments): ?float
+    {
+        $operation = $name;
+        if (isset(self::KINDS[$name])) {
+            $kind = $arguments['kind'] ?? null;
+            if (!is_string($kind) || !isset(self::KINDS[$name][$kind])
+                || ($name === 'sales_validate' && !Policy::canValidate($kind))) {
+                throw new ToolCallException('Type de pièce invalide ou non autorisé par le profil MCP.');
+            }
+            $operation .= '.'.$kind;
+        }
+        $rule = self::resolve($operation);
+        if ($rule === 'block') {
+            throw new ToolCallException('Opération interdite par les règles MCP de cette entité.');
+        }
+        Limits::preflight($name, $arguments);
+        if ($rule === 'direct') {
+            return null;
+        }
+        if (str_starts_with($rule, 'limit:')) {
+            $threshold = (float) substr($rule, 6);
+            if (Limits::directAmount($name, $arguments, $threshold)) {
+                return $threshold;
+            }
+        }
+        Approval::check($name, $arguments);
+        return null;
+    }
+}

@@ -45,6 +45,9 @@ final class ToolRegistry implements ReferenceHandlerInterface
         if (!Policy::allows($name) || !CatalogDomains::allows($name) || (!in_array($name, self::READS, true) && Access::readOnly())) {
             return false;
         }
+        if (!self::isRead($name) && !isset(ConfirmationRules::KINDS[$name]) && ConfirmationRules::resolve($name) === 'block') {
+            return false;
+        }
         if ($name === 'server_info') {
             return true;
         }
@@ -246,11 +249,11 @@ final class ToolRegistry implements ReferenceHandlerInterface
             'order_from_proposal' => Access::can('commande', 'creer') && Access::can('propal', 'lire'),
             'invoice_create', 'invoice_add_line' => Access::can('facture', 'creer'),
             'invoice_from_order' => Access::can('facture', 'creer') && Access::can('commande', 'lire'),
-            'sales_validate', 'sales_remove_line', 'sales_update_line', 'sales_move_line', 'sales_update_header', 'sales_to_draft', 'document_build', 'document_attach' => self::canModifySale($name === 'sales_validate' && $advanced),
+            'sales_validate', 'sales_remove_line', 'sales_update_line', 'sales_move_line', 'sales_update_header', 'sales_to_draft', 'document_build', 'document_attach' => self::canModifySale($name === 'sales_validate'),
             'supplier_order_place' => Access::can('fournisseur', 'commande', 'commander'),
             'supplier_order_create' => Access::can('fournisseur', 'commande', 'creer'),
             'supplier_invoice_create' => Access::can('fournisseur', 'facture', 'creer'),
-            'supplier_add_line', 'supplier_validate' => self::canModifyPurchase($name === 'supplier_validate' && $advanced),
+            'supplier_add_line', 'supplier_validate' => self::canModifyPurchase($name === 'supplier_validate'),
             'shipment_create' => Access::can('expedition', 'creer') && Access::can('commande', 'lire')
                 && Access::can('stock', 'lire') && Access::can('product', 'lire'),
             'product_create', 'product_update_price', 'product_update', 'product_set_category' => Access::can('product', 'creer') || Access::can('service', 'creer'),
@@ -287,8 +290,12 @@ final class ToolRegistry implements ReferenceHandlerInterface
 
     private static function canModifySale(bool $validate): bool
     {
-        foreach (['propal' => 'propal_advance', 'commande' => 'order_advance', 'facture' => 'invoice_advance'] as $module => $right) {
-            if (Access::can($module, 'lire') && ($validate ? Access::can($module, $right, 'validate') : Access::can($module, 'creer'))) {
+        $advanced = $validate && getDolGlobalString('MAIN_USE_ADVANCED_PERMS');
+        foreach (['proposal' => ['propal', 'propal_advance'], 'order' => ['commande', 'order_advance'], 'invoice' => ['facture', 'invoice_advance']] as $kind => [$module, $right]) {
+            if ($validate && (!Policy::canValidate($kind) || ConfirmationRules::resolve('sales_validate.'.$kind) === 'block')) {
+                continue;
+            }
+            if (Access::can($module, 'lire') && ($advanced ? Access::can($module, $right, 'validate') : Access::can($module, 'creer'))) {
                 return true;
             }
         }
@@ -297,8 +304,12 @@ final class ToolRegistry implements ReferenceHandlerInterface
 
     private static function canModifyPurchase(bool $validate): bool
     {
-        foreach (['commande' => 'supplier_order_advance', 'facture' => 'supplier_invoice_advance'] as $type => $right) {
-            if (Access::can('fournisseur', $type, 'lire') && ($validate ? Access::can('fournisseur', $right, 'validate')
+        $advanced = $validate && getDolGlobalString('MAIN_USE_ADVANCED_PERMS');
+        foreach (['order' => ['commande', 'supplier_order_advance'], 'invoice' => ['facture', 'supplier_invoice_advance']] as $kind => [$type, $right]) {
+            if ($validate && ConfirmationRules::resolve('supplier_validate.'.$kind) === 'block') {
+                continue;
+            }
+            if (Access::can('fournisseur', $type, 'lire') && ($advanced ? Access::can('fournisseur', $right, 'validate')
                 : Access::can('fournisseur', $type, 'creer'))) {
                 return true;
             }
@@ -402,22 +413,16 @@ final class ToolRegistry implements ReferenceHandlerInterface
                 throw new ToolCallException('Argument inconnu. Vérifier les paramètres avec '.$guide.'.');
             }
             if ($reference instanceof ToolReference && !$entry && !$reference->tool->annotations?->readOnlyHint) {
-                if ($reference->tool->name === 'sales_validate' && (!is_string($arguments['kind'] ?? null) || !Policy::canValidate($arguments['kind']))) {
-                    throw new ToolCallException('Le profil MCP ne permet pas de valider ce type de pièce.');
-                }
                 $request = $arguments['_request'] ?? null;
                 if (!$request instanceof CallToolRequest || $request->name !== $reference->tool->name) {
                     throw new ToolCallException('Contexte d’écriture absent ou incohérent.');
                 }
-                if (Policy::needsApproval($request->name)) {
-                    $params = array_diff_key($arguments, ['_request' => true, '_session' => true]);
-                    Limits::preflight($request->name, $params);
-                    Approval::check($request->name, $params);
-                }
+                $params = array_diff_key($arguments, ['_request' => true, '_session' => true]);
+                $directLimit = ConfirmationRules::check($request->name, $params);
                 WriteGuard::reserve($request->getMeta());
             }
             $status = 'error';
-            $result = (new ReferenceHandler())->handle($reference, $arguments);
+            $result = Limits::withDirectLimit($directLimit ?? null, static fn () => (new ReferenceHandler())->handle($reference, $arguments));
             $status = $result instanceof \Mcp\Schema\Result\CallToolResult && $result->isError ? 'error' : 'ok';
             return $result;
         } catch (ToolCallException $e) {

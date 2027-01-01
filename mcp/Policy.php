@@ -21,15 +21,19 @@ final class Policy
         'supplier_invoice_create', 'sales_validate', 'document_build',
     ];
 
+    public static function client(): string
+    {
+        return defined('MCPSERVER_OAUTH_CLIENT') ? 'O'.strtoupper(MCPSERVER_OAUTH_CLIENT) : 'API';
+    }
+
     /** @return array{entity:string,user:string,client:string} */
     public static function profiles(): array
     {
         global $user;
-        $client = defined('MCPSERVER_OAUTH_CLIENT') ? 'O'.strtoupper(MCPSERVER_OAUTH_CLIENT) : 'API';
         return [
             'entity' => getDolGlobalString('MCPSERVER_POLICY', 'observer'),
             'user' => getDolGlobalString('MCPSERVER_POLICY_U'.((int) $user->id), 'inherit'),
-            'client' => getDolGlobalString('MCPSERVER_POLICY_'.$client, 'inherit'),
+            'client' => getDolGlobalString('MCPSERVER_POLICY_'.self::client(), 'inherit'),
         ];
     }
 
