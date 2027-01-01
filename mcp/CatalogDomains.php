@@ -48,6 +48,9 @@ final class CatalogDomains
             'ticket_contacts', 'ticket_contact', 'intervention_contacts', 'intervention_contact' => ['support', 'crm'],
             'product_customer_prices', 'product_sell_price' => ['inventory', 'crm'],
             'product_categories', 'product_set_category' => ['inventory', 'reference'],
+            'dictionary_list' => ['reference'],
+            'knowledge_list', 'knowledge_get' => ['support'],
+            'sales_extrafields', 'sales_set_extrafield' => ['sales', 'reference'],
             'customer_brief' => ['crm', 'sales', 'support'],
             'payment_calendar' => ['sales', 'purchases'],
             default => match (explode('_', $name, 2)[0]) {

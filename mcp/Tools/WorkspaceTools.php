@@ -43,7 +43,7 @@ final class WorkspaceTools
         return Access::rows($sql." ORDER BY lastname, rowid", $limit, $offset);
     }
 
-    /** @return array{string,string,\Propal|\Commande|\Facture} */
+    /** @return array{string,string,\Propal|\Commande|\Facture|\Contrat} */
     private function documentContext(string $kind, int $id): array
     {
         global $user;
@@ -51,13 +51,14 @@ final class WorkspaceTools
             'proposal' => 'propal',
             'order' => 'commande',
             'invoice' => 'facture',
+            'contract' => 'contrat',
             default => throw new ToolCallException('Type de vente inconnu.'),
         };
         Access::check($module, 'lire');
         require_once DOL_DOCUMENT_ROOT.'/core/lib/files.lib.php';
         require_once DOL_DOCUMENT_ROOT.'/core/lib/security.lib.php';
         $object = fetchObjectByElement(Access::id($id), $module);
-        if (!($object instanceof \Facture || $object instanceof \Commande || $object instanceof \Propal) || (int) $object->id !== $id ||
+        if (!($object instanceof \Facture || $object instanceof \Commande || $object instanceof \Propal || $object instanceof \Contrat) || (int) $object->id !== $id ||
             !in_array((int) $object->entity, array_map('intval', explode(',', getEntity($module))), true) ||
             !checkUserAccessToObject($user, [$module], $object, $object->table_element)) {
             throw new ToolCallException('Document inaccessible.');
@@ -82,7 +83,7 @@ final class WorkspaceTools
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'document_list', description: 'Lister les fichiers associés à une vente (kind = proposal, order ou invoice). Métadonnées uniquement.')]
+    #[McpTool(name: 'document_list', description: 'Lister les fichiers associés à une vente ou un contrat (kind = proposal, order, invoice ou contract). Métadonnées uniquement.')]
     public function documents(string $kind, int $id, int $limit = 25, int $offset = 0): array
     {
         if ($limit < 1 || $limit > 100 || $offset < 0) {
@@ -144,6 +145,9 @@ final class WorkspaceTools
     {
         global $conf, $user;
         [$dir, $module, $object] = $this->documentContext($kind, $id);
+        if ($object instanceof \Contrat) {
+            throw new ToolCallException('Pièces jointes des contrats en lecture seule.');
+        }
         Access::check($module, 'creer');
         $ref = dol_sanitizeFileName($object->ref);
         $name = $attachment ?? $ref.'.pdf';

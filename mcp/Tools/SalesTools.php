@@ -765,4 +765,88 @@ final class SalesTools
         });
         return $state + ['validated' => true];
     }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'sales_links', description: 'Lister les pièces liées dans les deux sens entre deux types de vente. kind et target_kind = proposal, order ou invoice. Vérifier chaque lien avant conversion.')]
+    public function links(string $kind, int $id, string $target_kind, int $limit = 25, int $offset = 0): array
+    {
+        $source = $this->load($kind, $id);
+        [$target] = $this->type($target_kind);
+        $from = $source->element;
+        $links = MAIN_DB_PREFIX.'element_element';
+        $sql = 'SELECT d.rowid AS id, d.ref, d.fk_statut AS status'.$this->visibility($target_kind)
+            ." AND EXISTS (SELECT 1 FROM $links l WHERE"
+            ." (l.sourcetype = '$from' AND l.fk_source = $id AND l.targettype = '$target' AND l.fk_target = d.rowid)"
+            ." OR (l.targettype = '$from' AND l.fk_target = $id AND l.sourcetype = '$target' AND l.fk_source = d.rowid))";
+        return Access::rows($sql.' ORDER BY d.rowid', $limit, $offset);
+    }
+
+    /** @return array<string,array{label:string,type:string,size:int,value:string}> */
+    private function fields(\Propal|\Commande|\Facture $doc): array
+    {
+        global $db, $conf;
+        if (getDolGlobalInt('MAIN_EXTRAFIELDS_DISABLED') || (int) $doc->entity !== (int) $conf->entity) {
+            throw new ToolCallException('Champs supplémentaires indisponibles pour cette pièce.');
+        }
+        require_once DOL_DOCUMENT_ROOT.'/core/class/extrafields.class.php';
+        $definitions = new \ExtraFields($db);
+        $definitions->fetch_name_optionals_label($doc->table_element);
+        $attributes = $definitions->attributes[$doc->table_element] ?? [];
+        $out = [];
+        foreach ($attributes['type'] ?? [] as $key => $type) {
+            $value = $doc->array_options['options_'.$key] ?? '';
+            if (!is_scalar($value) || !preg_match('/^[a-zA-Z][a-zA-Z0-9_]*$/D', $key)
+                || !in_array($type, ['varchar', 'int', 'boolean'], true)
+                || !in_array((string) ($attributes['list'][$key] ?? ''), ['1', '-1', '3', '-3'], true)
+                || !empty($attributes['computed'][$key]) || !empty($attributes['personal_data'][$key])
+                || ($attributes['perms'][$key] ?? '') !== ''
+                || (string) ($attributes['enabled'][$key] ?? '') !== '1'
+                || !in_array((int) ($attributes['entityid'][$key] ?? -1), [0, (int) $conf->entity], true)) {
+                continue;
+            }
+            $out[$key] = [
+                'label' => (string) $attributes['label'][$key], 'type' => $type,
+                'size' => (int) $attributes['size'][$key], 'value' => (string) $value,
+            ];
+        }
+        return $out;
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'sales_extrafields', description: 'Lire les champs supplémentaires simples visibles sur une vente (kind = proposal, order ou invoice). Valeurs textuelles, chaîne vide si non renseigné.')]
+    public function extraFields(string $kind, int $id): array
+    {
+        $doc = $this->load($kind, $id);
+        return ['ref' => $doc->ref, 'fields' => $this->fields($doc)];
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'sales_set_extrafield', description: 'Modifier un seul champ supplémentaire sur un brouillon standard après lecture de sales_extrafields. Reprendre la référence et la valeur exacte, saisir un texte court, un entier ou 0/1 sous forme de chaîne.')]
+    public function setExtraField(string $kind, int $id, string $expected_ref, string $key, string $expected_value, string $value): array
+    {
+        Access::transaction(function () use ($kind, $id, $expected_ref, $key, $expected_value, $value): int {
+            $doc = $this->draft($kind, $id);
+            $field = $this->fields($doc)[$key] ?? null;
+            if (!$field || $doc->ref !== $expected_ref || $field['value'] !== $expected_value || $value === $expected_value) {
+                throw new ToolCallException('Champ inaccessible, inchangé ou obsolète. Relire la pièce.');
+            }
+            $valid = match ($field['type']) {
+                'boolean' => in_array($value, ['0', '1'], true),
+                'int' => preg_match('/^(0|-?[1-9][0-9]{0,8})$/D', $value) && strlen(ltrim($value, '-')) <= $field['size'],
+                default => Access::text($value, min(255, $field['size'])) === $value,
+            };
+            if (!$valid) {
+                throw new ToolCallException('Valeur incompatible avec la définition du champ.');
+            }
+            $doc->array_options['options_'.$key] = $value;
+            $trigger = match ($kind) {
+                'proposal' => 'PROPAL_MODIFY', 'order' => 'ORDER_MODIFY', default => 'BILL_MODIFY',
+            };
+            if ($doc->updateExtraField($key, $trigger) <= 0 || ($this->fields($this->load($kind, $id))[$key]['value'] ?? null) !== $value) {
+                throw new ToolCallException('Modification non confirmée par Dolibarr.');
+            }
+            return $id;
+        });
+        return ['id' => $id, 'key' => $key, 'value' => $value];
+    }
 }
