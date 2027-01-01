@@ -213,6 +213,9 @@ final class ReceptionTools
                 || !is_numeric($data['order_status']) || !in_array((int) $data['order_status'], $close ? [4,5] : [3,4], true)) {
                 throw new ToolCallException('Relire le bon, la commande et les options de mise en stock.');
             }
+            if ($close) {
+                Access::checkStockBeforeClose('reception', $id);
+            }
             foreach ($data['lines'] as $line) {
                 if (!is_array($line) || !empty($line['batch']) || !is_numeric($line['id']) || !is_numeric($line['order_id'])
                     || (int) $line['order_id'] !== (int) $doc->origin_id || !is_numeric($line['product_id'])
