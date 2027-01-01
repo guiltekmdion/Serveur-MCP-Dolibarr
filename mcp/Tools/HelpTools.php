@@ -138,11 +138,12 @@ final class HelpTools
         'facturation-expedition' => [
             'Facturer uniquement les quantités expédiées',
             'facturer facturation facture expedie expedies livree livrees livres bl|expedier expedition expeditions livraison livraisons partielle partielles partiellement',
-            ['shipment_billing_preview', 'shipment_get', 'shipment_validate', 'invoice_from_shipment', 'invoice_get'],
+            ['shipment_billing_preview', 'shipment_get', 'shipment_validate', 'invoice_from_shipment', 'invoice_get', 'sales_validate'],
             [
                 'Dans Expéditions, ouvrez le bon validé ou clôturé. Vérifiez le client, la commande d’origine et les factures déjà liées.',
                 'Comparez les lignes du bon et l’aperçu de facturation. Pour 3 articles livrés sur 10, le brouillon doit en compter 3.',
-                'Depuis cette expédition, choisissez Créer Facture. Avec le MCP, confirmez la référence du bon et le TTC de l’aperçu. Vérifiez le nouveau brouillon avant validation.',
+                'Depuis cette expédition, choisissez Créer Facture. Avec le MCP, confirmez la référence du bon et le TTC de l’aperçu. Vérifiez le nouveau brouillon et les avertissements avant validation.',
+                'En fin de commande, comparez le cumul facturé au TTC de la commande. Si difference_ttc est non nul, faites approuver cet écart signé et transmettez-le dans expected_difference_ttc lors de la validation.',
             ],
             'Partir de la commande risque de facturer les 7 articles restants. Si un brouillon est déjà lié à ce bon, ouvrez-le. En fin de commande, vérifiez les services non expédiés et les arrondis de TVA par facture.',
         ],

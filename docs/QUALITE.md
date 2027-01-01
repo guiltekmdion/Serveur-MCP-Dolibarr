@@ -32,3 +32,17 @@ Les clients qui omettent la clé conservent les contrôles métier propres à ch
 Le dossier `DOL_DATA_ROOT/mcpserver/requests` conserve uniquement des marqueurs horodatés à nom haché. Les marqueurs expirés peuvent être réutilisés dès l’échéance et leur purge est opportuniste. En environnement multi-serveurs, partager ce dossier avec des verrous de fichiers fiables. Le vider suspend la protection des demandes déjà enregistrées. Aucun résultat métier n’est servi depuis ce dossier.
 
 Exécuter `python3 dev/write_guard_test.py --write-demo` sur la démo locale. Ajouter `--compact` si ce mode est actif.
+
+## 1.18 — Facturer une expédition et clôturer les bons
+
+L’aperçu, la création du brouillon puis la validation d’une facture issue d’un bon de livraison renvoient les mêmes champs de contrôle, recalculés à chaque étape. Lire `warnings` pour identifier les services à traiter séparément et l’absence de reprise des titres et sous-totaux. Le MCP conserve la présentation native de la facture Dolibarr issue du bon.
+
+- `order_total_ttc` indique le TTC de la commande.
+- `cumulative_ttc` additionne la livraison contrôlée et la facturation antérieure retenue pour cette commande.
+- `difference_ttc` vaut `null` tant que la quantité totale de chaque ligne n’est pas couverte. Ensuite, il vaut le cumul moins le TTC de la commande.
+
+Deux factures de 1,22 € pour une commande de 2,45 € donnent un écart de −0,01 €. Expliquer cet écart à l’utilisateur et obtenir son accord sur le montant signé avant d’appeler `sales_validate` avec `expected_difference_ttc=-0.01`. Sans écart, omettre ce paramètre. La validation refuse un montant périmé, de mauvais signe ou fourni à tort. Ces contrôles ne modifient aucun prix pour compenser les arrondis.
+
+Quand le stock est mouvementé à la validation, la clôture compare les quantités signées cumulées du bon aux mouvements, par produit stockable et entrepôt. Un mouvement anticipé sous le réglage de déstockage ou d’entrée à la clôture bloque aussi la demande. Le rapprochement ne certifie pas la ventilation par lot. Vérifier les écarts dans Dolibarr avant de reprendre.
+
+Sur la démo MariaDB jetable, exécuter `python3 dev/shipment_billing_test.py --write-demo` puis, seul, `python3 dev/stock_policy_test.py --write-demo`. Ce dernier vérifie la base locale, modifie temporairement des bons de test et les réglages de stock, puis les rétablit. Recommencer en mode compact avec `--compact`.

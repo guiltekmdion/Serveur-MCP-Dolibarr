@@ -1,7 +1,8 @@
 """Changement de règle entre validation et clôture. Démo locale jetable uniquement.
 
 MCP_DEMO_HTDOCS doit désigner les htdocs de la démo HTTP. Le test modifie
-temporairement les quatre réglages de stock de l’entité 1. L’exécuter seul.
+temporairement les quatre réglages de stock de l’entité 1 et deux lignes
+de ses propres bons de test. L’exécuter seul.
 """
 import json
 import os
@@ -21,6 +22,22 @@ if (!empty($dolibarr_main_prod) || $dolibarr_main_db_host !== '127.0.0.1' || (in
     throw new RuntimeException('Démo locale requise avec le produit de la recette.');
 }
 $values = json_decode($argv[3], true, 8, JSON_THROW_ON_ERROR);
+if (isset($values['origin'])) {
+    // Simuler un bon modifié après validation sans toucher au stock ni au journal de mouvements.
+    [$table, $key, $field] = match ($values['origin']) {
+        'reception' => ['receptiondet_batch', 'fk_reception', 'qty'],
+        'shipping' => ['expeditiondet', 'fk_expedition', 'fk_entrepot']
+    };
+    $db->begin();
+    $res = $db->query('UPDATE '.MAIN_DB_PREFIX.$table.' SET '.$field.' = '.(int) $values['after']
+        .' WHERE '.$key.' = '.(int) $values['id'].' AND fk_product = '.(int) $p->id.' AND '.$field.' = '.(int) $values['before']);
+    if (!$res || (int) $db->affected_rows($res) !== 1) {
+        $db->rollback();
+        throw new RuntimeException('Bon de test introuvable ou ambigu.');
+    }
+    $db->commit();
+    exit('null');
+}
 $before = [];
 $db->begin();
 foreach (['RECEPTION', 'RECEPTION_CLOSE', 'SHIPMENT', 'SHIPMENT_CLOSE'] as $i => $key) {
@@ -60,6 +77,13 @@ def main():
         assert (float(rows[0]["quantity"]) if rows else 0) == expected, rows
         assert call("stock_movement_list", product_id=product, warehouse_id=warehouse)["count"] == count
 
+    def mismatch(origin, doc, before, after, check):
+        settings(dict(origin=origin, id=doc, before=before, after=after))
+        try:
+            check()
+        finally:
+            settings(dict(origin=origin, id=doc, before=after, after=before))
+
     original = settings()
     supplier = call("thirdparty_create", name="Fournisseur " + token, fournisseur=1)["id"]
     customer = call("thirdparty_create", name="Client " + token, client=1)["id"]
@@ -81,6 +105,10 @@ def main():
                            lines=[dict(line_id=draft["lines"][0]["id"], quantity=6)])
             rid = int(receipt["id"])
             call("supplier_reception_validate", id=rid, expected_ref=receipt["ref"], revision=receipt["revision"])
+            if validation:
+                mismatch("reception", rid, 6, 5, lambda: call(
+                    "supplier_reception_close", id=rid, expected_ref=call("supplier_reception_get", id=rid)["ref"],
+                    revision=call("supplier_reception_get", id=rid)["revision"], reject=True))
             # Relire la révision après bascule pour tester le mouvement lui-même.
             for reject in (True, False):
                 settings(policy[::-1] if reject else policy)
@@ -97,6 +125,11 @@ def main():
             valid = call("sales_validate", kind="order", id=sale, expected_ref=draft["ref"], expected_total_ttc=60)
             sid = call("shipment_create", order_id=sale, warehouse_id=warehouse)["id"]
             shipment = call("shipment_validate", id=sid, expected_ref=call("shipment_get", id=sid)["ref"])
+            if validation:
+                other = call("warehouse_create", ref="WH2" + token)["id"]
+                mismatch("shipping", sid, warehouse, other, lambda: call(
+                    "shipment_close", id=sid, expected_ref=shipment["ref"], expected_order_ref=valid["ref"],
+                    confirm_delivery=True, reject=True))
             for reject in (True, False):
                 settings(policy[::-1] if reject else policy)
                 assert int(call("shipment_get", id=sid)["status"]) == 1
@@ -107,7 +140,7 @@ def main():
     finally:
         settings(original)
         assert settings() == original
-    print("Deux sens de bascule refusés, puis clôtures sans doublon ni mouvement manquant.")
+    print("Bascules, quantité et entrepôt incohérents refusés, puis clôtures sans doublon ni mouvement manquant.")
 
 
 if __name__ == "__main__":

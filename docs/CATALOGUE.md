@@ -1,4 +1,4 @@
-# Catalogue MCP 1.17.0
+# Catalogue MCP 1.18.0
 
 Schémas extraits de `tools/list` en mode standard via le SDK avec les modules, domaines, options et droits simulés de dev/catalog_test.php. Le maximum est de 198 outils, dont 93 lectures et 105 écritures. Le catalogue réel dépend des modules, des droits, des [domaines choisis](../README.md#réduire-le-catalogue), des réglages de chaque entité et de la portée de l’[autorisation OAuth](OAUTH.md).
 
@@ -73,7 +73,7 @@ Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les 
 | `sales_to_draft` | Écriture | **`kind`**, **`id`**, **`expected_ref`**, **`expected_total_ttc`** | Après accord explicite, remettre en brouillon une pièce validée sans suite ni règlement (proposal, order, invoice). Vérifier que la pièce n’a pas déjà été transmise au client. Les PDF existants devront être renouvelés dans Dolibarr. |
 | `sales_update_header` | Écriture | **`kind`**, **`id`**, **`expected_ref`**, `customer_ref`, `payment_term_id`, `payment_method_id` | Modifier référence client, condition ou mode de règlement sur brouillon proposal, order ou invoice. Utiliser uniquement des identifiants actifs. L’échéance de facture est recalculée si les conditions changent. |
 | `sales_update_line` | Écriture | **`kind`**, **`id`**, **`line_id`**, **`expected_ref`**, **`expected_total_ttc`**, **`revision`**, `quantity`, `unit_price_ht`, `discount_percent`, `description`, `cost_price_ht` | Corriger une ligne simple en place sur brouillon proposal, order ou invoice. Relire ref, total_ttc et revision de la ligne. Les champs omis sont conservés. Prix unitaire brut HT avant remise. Coût HT manuel réservé aux droits de marge. |
-| `sales_validate` | Écriture | **`kind`**, **`id`**, **`expected_ref`**, **`expected_total_ttc`**, `confirm_full_order` | Valider un brouillon client après accord explicite sur sa référence et son TTC. kind vaut proposal, order ou invoice. Renvoie la référence définitive. Pour un devis, la validation précède la décision du client. Si la commande est déjà expédiée, reconfirmer la facturation intégrale avec confirm_full_order. |
+| `sales_validate` | Écriture | **`kind`**, **`id`**, **`expected_ref`**, **`expected_total_ttc`**, `confirm_full_order`, `expected_difference_ttc` | Valider un brouillon client après accord explicite sur sa référence et son TTC. Renvoie la référence définitive. Pour un devis, la validation précède la décision du client. Commande déjà expédiée : reconfirmer la facturation intégrale avec confirm_full_order. Facture de livraison : uniquement en cas d’écart TTC, faire approuver la différence signée (cumul moins commande) puis la passer dans expected_difference_ttc. |
 
 ## Produits, services et stocks (29)
 

@@ -7,7 +7,7 @@ use Mcp\Server\Exception\ToolCallException;
 /** Garde commune. Les noms de colonnes et requêtes viennent exclusivement du module. */
 final class Access
 {
-    public const VERSION = "1.17.0";
+    public const VERSION = "1.18.0";
 
     public static function can(string $module, string $right, ?string $subright = null): bool
     {
@@ -144,11 +144,27 @@ final class Access
             'shipping' => getDolGlobalInt('STOCK_CALCULATE_ON_SHIPMENT'),
             default => throw new ToolCallException('Origine de mouvement inconnue.'),
         };
-        // Une relecture du bon ne suffit pas si le réglage a changé depuis sa validation.
-        $movements = self::rows('SELECT rowid FROM '.MAIN_DB_PREFIX.'stock_mouvement'
-            ." WHERE origintype = '$origin' AND fk_origin = ".self::id($id), 1);
-        if ((bool) $movements['count'] !== (bool) $atValidation) {
-            throw new ToolCallException('Mouvement de stock incohérent avec le paramétrage actuel. Contrôler le bon et son historique avant clôture.');
+        $movements = 'SELECT fk_product, fk_entrepot, value AS qty FROM '.MAIN_DB_PREFIX.'stock_mouvement'
+            ." WHERE origintype = '$origin' AND fk_origin = ".self::id($id);
+        if (!$atValidation) {
+            if (self::rows($movements, 1)['count']) {
+                throw new ToolCallException('Mouvement de stock déjà enregistré. Contrôler le paramétrage et le bon avant clôture.');
+            }
+            return;
+        }
+
+        // Dolibarr signe les sorties en négatif et peut répartir un article sur plusieurs lots.
+        // Soustraire les quantités attendues par produit et entrepôt, sans compenser deux articles différents.
+        $receipt = $origin === 'reception';
+        $lines = 'SELECT d.fk_product, d.fk_entrepot, '.($receipt ? '-d.qty' : 'd.qty').' AS qty'
+            .' FROM '.MAIN_DB_PREFIX.($receipt ? 'receptiondet_batch' : 'expeditiondet').' d'
+            .' JOIN '.MAIN_DB_PREFIX.'product p ON p.rowid = d.fk_product AND p.stockable_product = 1'
+            .' WHERE d.'.($receipt ? 'fk_reception' : 'fk_expedition').' = '.$id
+            .' AND p.fk_product_type IN ('.(getDolGlobalString('STOCK_SUPPORTS_SERVICES') ? '0,1' : '0').')';
+        $gap = 'SELECT fk_product FROM ('.$lines.' UNION ALL '.$movements.') balance'
+            .' GROUP BY fk_product, fk_entrepot HAVING COUNT(qty) <> COUNT(*) OR SUM(CAST(qty AS DECIMAL(32,8))) <> 0';
+        if (self::rows($gap, 1)['count']) {
+            throw new ToolCallException('Quantités de stock incohérentes avec le bon. Vérifier les mouvements par produit et entrepôt avant clôture.');
         }
     }
 

@@ -722,11 +722,14 @@ final class SalesTools
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'sales_validate', description: 'Valider un brouillon client après accord explicite sur sa référence et son TTC. kind vaut proposal, order ou invoice. Renvoie la référence définitive. Pour un devis, la validation précède la décision du client. Si la commande est déjà expédiée, reconfirmer la facturation intégrale avec confirm_full_order.')]
-    public function validate(#[Schema(enum: self::KINDS)] string $kind, int $id, string $expected_ref, float $expected_total_ttc, bool $confirm_full_order = false): array
+    #[McpTool(name: 'sales_validate', description: 'Valider un brouillon client après accord explicite sur sa référence et son TTC. Renvoie la référence définitive. Pour un devis, la validation précède la décision du client. Commande déjà expédiée : reconfirmer la facturation intégrale avec confirm_full_order. Facture de livraison : uniquement en cas d’écart TTC, faire approuver la différence signée (cumul moins commande) puis la passer dans expected_difference_ttc.')]
+    public function validate(
+        #[Schema(enum: self::KINDS)] string $kind, int $id, string $expected_ref, float $expected_total_ttc,
+        bool $confirm_full_order = false, ?float $expected_difference_ttc = null
+    ): array
     {
         $state = [];
-        Access::transaction(function () use ($kind, $id, $expected_ref, $expected_total_ttc, $confirm_full_order, &$state): int {
+        Access::transaction(function () use ($kind, $id, $expected_ref, $expected_total_ttc, $confirm_full_order, $expected_difference_ttc, &$state): int {
             global $user;
             $doc = $this->draft($kind, $id, validating: true);
             Subtotals::check($doc);
@@ -749,8 +752,12 @@ final class SalesTools
                 || ($kind === 'invoice' && getDolGlobalString('STOCK_CALCULATE_ON_BILL')))) {
                 throw new ToolCallException('Mouvement de stock automatique, valider dans Dolibarr.');
             }
+            $review = $doc instanceof \Facture ? (new ShipmentBillingTools())->checkBeforeValidation($doc, $expected_difference_ttc) : null;
+            if ($review === null && $expected_difference_ttc !== null) {
+                throw new ToolCallException('La confirmation d’écart TTC est réservée aux factures issues d’une expédition.');
+            }
             if ($doc instanceof \Facture) {
-                if (!(new ShipmentBillingTools())->checkBeforeValidation($doc)) {
+                if ($review === null) {
                     $this->checkLinkedOrder($doc, $confirm_full_order);
                 }
                 $result = $doc->validate($user);
@@ -761,7 +768,7 @@ final class SalesTools
                 throw new ToolCallException('Validation refusée par Dolibarr. Vérifier la fiche et sa numérotation.');
             }
             $this->verifyState($doc, $doc::STATUS_VALIDATED);
-            $state = $this->state($doc);
+            $state = $this->state($doc) + ($review ?? []);
             return $id;
         });
         return $state + ['validated' => true];
