@@ -45,6 +45,7 @@ function verifyCompactSearch(array $tools): void
         'partial invoice from shipment' => ['shipment_billing_preview', 'invoice_from_shipment'],
         'supplier invoices due' => ['supplier_invoice_list'],
         'paiement partiel' => ['invoice_record_transfer'],
+        'enregistrer un virement fournisseur' => ['supplier_invoice_record_transfer'],
         'générer le PDF' => ['document_build'],
         'grand livre' => ['accounting_entry_list'],
         'ajouter un rendez-vous' => ['agenda_create'],

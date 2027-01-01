@@ -27,6 +27,8 @@ parameters:
         - ../../expedition
         - ../../subtotals
         - ../../fourn
+        - ../../supplier_proposal
+        - ../../reception
         - ../../expensereport
         - ../../categories
         - ../../adherents

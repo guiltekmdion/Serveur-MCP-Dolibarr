@@ -17,6 +17,8 @@ final class ToolRegistry implements ReferenceHandlerInterface
     /** Seules ces opérations sont exposées en lecture seule. Tout ajout est une écriture par défaut. */
     private const READS = [
         'dolibarr_help', 'shipment_billing_preview', 'sales_contacts',
+        'supplier_price_list', 'supplier_price_history', 'supplier_request_list', 'supplier_request_get',
+        'supplier_reception_list', 'supplier_reception_get', 'supplier_invoice_payments', 'supplier_order_methods',
         'product_sell_price', 'supplier_get', 'document_download', 'accounting_entry_list',
         'server_info', 'user_list', 'thirdparty_list', 'thirdparty_get', 'contact_list', 'contact_get',
         'product_list', 'product_get', 'warehouse_list', 'warehouse_get', 'stock_list', 'stock_movement_list',
@@ -71,6 +73,20 @@ final class ToolRegistry implements ReferenceHandlerInterface
         if ($name === 'invoice_record_transfer') {
             return Access::can('facture', 'lire') && Access::can('facture', 'paiement')
                 && Access::can('banque', 'lire') && Access::can('banque', 'modifier');
+        }
+        if (in_array($name, ['supplier_price_list', 'supplier_price_history', 'supplier_price_save'], true)) {
+            return Tools\SupplierCatalogTools::allowsPrice($name === 'supplier_price_save');
+        }
+        if (in_array($name, ['supplier_request_list', 'supplier_request_get', 'supplier_request_create'], true)) {
+            return Access::can('societe', 'lire') && Access::can('supplier_proposal', 'lire')
+                && ($name !== 'supplier_request_create' || Access::can('supplier_proposal', 'creer'));
+        }
+        if (str_starts_with($name, 'supplier_reception_')) {
+            return Tools\ReceptionTools::allowed($name);
+        }
+        if (in_array($name, ['supplier_invoice_payments', 'supplier_invoice_record_transfer'], true)) {
+            return Access::can('societe', 'lire') && Access::can('fournisseur', 'facture', 'lire') && Access::can('banque', 'lire')
+                && ($name === 'supplier_invoice_payments' || (Access::can('fournisseur', 'facture', 'creer') && Access::can('banque', 'modifier')));
         }
         if ($name === 'supplier_order_approve' || $name === 'supplier_order_refuse') {
             return Access::can('societe', 'lire') && Access::can('fournisseur', 'commande', 'lire') && Access::can('fournisseur', 'commande', 'approuver');
@@ -145,6 +161,7 @@ final class ToolRegistry implements ReferenceHandlerInterface
             'invoice_create', 'invoice_add_line' => Access::can('facture', 'creer'),
             'invoice_from_order' => Access::can('facture', 'creer') && Access::can('commande', 'lire'),
             'sales_validate', 'sales_remove_line', 'sales_update_line', 'sales_move_line', 'sales_update_header', 'sales_to_draft', 'document_build', 'document_attach' => self::canModifySale($name === 'sales_validate' && $advanced),
+            'supplier_order_place' => Access::can('fournisseur', 'commande', 'commander'),
             'supplier_order_create' => Access::can('fournisseur', 'commande', 'creer'),
             'supplier_invoice_create' => Access::can('fournisseur', 'facture', 'creer'),
             'supplier_add_line', 'supplier_validate' => self::canModifyPurchase($name === 'supplier_validate' && $advanced),

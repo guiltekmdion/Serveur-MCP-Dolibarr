@@ -168,23 +168,25 @@ final class HelpTools
         'commande-fournisseur' => [
             'Faire approuver une commande fournisseur',
             'achat achats fournisseur fournisseurs approbation approuver reception approvisionnement refuser refus|commande commandes',
-            ['supplier_order_list', 'supplier_get', 'supplier_order_create', 'supplier_add_line', 'supplier_validate', 'supplier_order_approve', 'supplier_order_refuse'],
+            ['supplier_order_list', 'supplier_get', 'supplier_order_create', 'supplier_add_line', 'supplier_validate', 'supplier_order_approve', 'supplier_order_refuse', 'supplier_order_methods', 'supplier_order_place', 'supplier_request_create', 'supplier_price_list', 'supplier_reception_list', 'supplier_reception_create', 'supplier_reception_get', 'supplier_reception_validate', 'supplier_reception_close'],
             [
                 'Dans Commandes fournisseurs, ouvrez un brouillon ou créez une commande. Vérifiez fournisseur, références, quantités et prix d’achat HT.',
+                'Pour comparer les tarifs, vérifiez la quantité minimale, le prix unitaire HT, la remise et la TVA. Pour une ligne de transport libre, indiquez service=true.',
                 'Après validation, faites approuver la commande. Si un second accord est requis, adressez-la à un autre approbateur.',
                 'Pour refuser une commande en attente, vérifiez la référence et le montant, indiquez le motif éventuel puis vérifiez le statut Refusée. Une commande déjà approuvée ne suit plus ce parcours.',
+                'Enregistrez la passation après transmission. Pour chaque livraison, créez un bon de réception avec son numéro et les quantités livrées. Vérifiez le bon avant validation puis clôture.',
             ],
-            'L’approbation par le MCP laisse la transmission au fournisseur à votre charge.',
+            'Vérifiez quand le stock augmente. Ne saisissez pas une seconde entrée manuelle pour la même livraison.',
         ],
         'facture-fournisseur' => [
             'Saisir une facture fournisseur',
             'fournisseur fournisseurs achat achats dette echeances|facture factures',
-            ['supplier_invoice_list', 'supplier_get', 'supplier_invoice_create', 'supplier_add_line', 'supplier_validate'],
+            ['supplier_invoice_list', 'supplier_get', 'supplier_invoice_create', 'supplier_add_line', 'supplier_validate', 'supplier_invoice_payments', 'supplier_invoice_record_transfer'],
             [
                 'Dans Factures fournisseurs, recherchez le numéro indiqué par le fournisseur pour écarter un doublon.',
                 'Saisissez la référence, la date, l’échéance et les montants HT par taux de TVA. Comparez le TTC au document reçu avant validation.',
             ],
-            'Pour préparer un règlement, consultez le solde de la facture. Un paiement antérieur peut déjà avoir réduit le montant dû.',
+            'Vérifiez les paiements et le solde. Enregistrez seulement un virement déjà effectué, avec sa référence bancaire unique.',
         ],
         'frais' => [
             'Compléter une note de frais',
