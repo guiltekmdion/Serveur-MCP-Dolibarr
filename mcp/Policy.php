@@ -82,6 +82,19 @@ final class Policy
             && (!in_array('accounting', $profiles, true) || $kind === 'invoice');
     }
 
+    /** Toute nouvelle écriture exige un accord web sauf ajout explicite à cette liste. */
+    public static function needsApproval(string $name): bool
+    {
+        return !ToolRegistry::isRead($name) && !in_array($name, self::DRAFTS, true) && !in_array($name, [
+            'thirdparty_create', 'contact_create', 'order_from_proposal', 'invoice_from_order',
+            'invoice_from_shipment', 'invoice_from_contract', 'contract_create', 'contract_save_line',
+            'shipment_create', 'supplier_reception_create', 'supplier_order_create', 'supplier_invoice_create',
+            'supplier_request_create', 'supplier_add_line', 'expense_report_create', 'expense_report_add_line',
+            'expense_report_update_line', 'holiday_create', 'intervention_create', 'intervention_save_line',
+            'project_create', 'task_create', 'member_create', 'document_build',
+        ], true);
+    }
+
     public static function label(string $profile): string
     {
         return str_starts_with($profile, 'custom:') ? 'custom' : $profile;

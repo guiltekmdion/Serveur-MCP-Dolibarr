@@ -36,9 +36,15 @@ def review(tool, reject=False, **values):
     key = "demo-approver-115-key"
     if args.compact:
         op = "dolibarr_write" if tool.endswith("_status") else "dolibarr_read"
-        result = rpc("tools/call", key=key, name=op, arguments={"name": tool, "arguments": values})
+        values = {"name": tool, "arguments": values}
     else:
-        result = rpc("tools/call", key=key, name=tool, arguments=values)
+        op = tool
+    result = rpc("tools/call", key=key, name=op, arguments=values)
+    if os.getenv("MCP_DEMO_APPROVALS") == "1":
+        from approval_test import approve_demo
+        if approve_demo(result, login="demo-approver-115"):
+            result = rpc("tools/call", key=key, name=op, arguments=values)
+    assert "MCP_APPROVAL_REQUIRED" not in str(result.get("content", [])), "Accord web du second compte requis"
     assert bool(result.get("isError")) == reject, (tool, result)
     if not reject:
         return result["structuredContent"]

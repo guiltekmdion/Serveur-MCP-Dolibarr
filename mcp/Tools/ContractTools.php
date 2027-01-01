@@ -3,6 +3,7 @@
 namespace Dolibarr\McpServer\Tools;
 
 use Dolibarr\McpServer\Access;
+use Dolibarr\McpServer\Limits;
 use Mcp\Server\Capability\Attribute\McpTool;
 use Mcp\Server\Exception\ToolCallException;
 
@@ -112,6 +113,7 @@ final class ContractTools
         Access::transaction(function () use ($id, $expected_ref, $expected_total_ttc, $user): int {
             $c = $this->load($id, $expected_ref, 'creer', true);
             $this->confirmTotal($c, $expected_total_ttc);
+            Limits::contract($c->lines);
             return $c->validate($user);
         });
         return (new FulfillmentTools())->contract($id);
@@ -134,6 +136,9 @@ final class ContractTools
             if (($activate && $line->date_end && $date > dol_print_date($line->date_end, '%Y-%m-%d'))
                 || (!$activate && $line->date_start_real && $date < dol_print_date($line->date_start_real, '%Y-%m-%d'))) {
                 throw new ToolCallException('Date incompatible avec la prestation.');
+            }
+            if ($activate) {
+                Limits::contract($c->lines);
             }
             $ok = $activate ? $c->active_line($user, $line_id, $day, $line->date_end ? (int) $line->date_end : '', $note)
                 : $c->close_line($user, $line_id, $day, $note);

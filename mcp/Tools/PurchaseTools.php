@@ -3,6 +3,7 @@
 namespace Dolibarr\McpServer\Tools;
 
 use Dolibarr\McpServer\Access;
+use Dolibarr\McpServer\Limits;
 use Dolibarr\McpServer\Subtotals;
 use Mcp\Server\Capability\Attribute\McpTool;
 use Mcp\Server\Exception\ToolCallException;
@@ -117,6 +118,9 @@ final class PurchaseTools
     {
         if ((!$forRefusal && (!$doc->lines || $total <= 0)) || $doc->ref !== $ref || !is_finite($total) || abs($doc->total_ttc - $total) > 0.000001) {
             throw new ToolCallException('Relire la pièce et confirmer la référence et le montant TTC exacts.');
+        }
+        if (!$forRefusal) {
+            Limits::document($doc->total_ttc, $doc->multicurrency_code ?? null);
         }
     }
 
@@ -313,6 +317,7 @@ final class PurchaseTools
             if (!is_numeric($mode['id'])) {
                 throw new ToolCallException('Mode virement indisponible.');
             }
+            Limits::payment($amount);
             $payment = new \PaiementFourn($db);
             $payment->datepaye = $day;
             $payment->amounts = [$invoice_id => $amount];

@@ -4,6 +4,7 @@ namespace Dolibarr\McpServer\Tools;
 
 use Mcp\Server\Exception\ToolCallException;
 use Dolibarr\McpServer\Access;
+use Dolibarr\McpServer\Limits;
 use Mcp\Server\Capability\Attribute\McpTool;
 use Mcp\Server\Capability\Attribute\Schema;
 
@@ -455,6 +456,7 @@ final class FinanceTools
             if (!is_numeric($method['id'])) {
                 throw new ToolCallException('Mode de règlement indisponible.');
             }
+            Limits::payment(price2num(array_sum($amounts), 'MT'));
             $payment = new \Paiement($db);
             $payment->datepaye = $day;
             $payment->amounts = $amounts;
@@ -581,6 +583,7 @@ final class FinanceTools
                 throw new ToolCallException('Crédit indisponible ou différent du montant confirmé.');
             }
             $invoice = $this->outstanding($invoice_id, $expected_ref, $expected_balance);
+            Limits::payment($credit['amount_ttc']);
             $discount = new \DiscountAbsolute($db);
             if ($discount->fetch($credit_id) <= 0 || $discount->link_to_invoice(0, $invoice_id) <= 0
                 || (float) $invoice->getRemainToPay() !== $remaining || !empty($invoice->error)

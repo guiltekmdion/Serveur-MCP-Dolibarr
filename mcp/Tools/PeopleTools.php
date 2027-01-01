@@ -3,6 +3,7 @@
 namespace Dolibarr\McpServer\Tools;
 
 use Dolibarr\McpServer\Access;
+use Dolibarr\McpServer\Limits;
 use Mcp\Server\Capability\Attribute\McpTool;
 use Mcp\Server\Exception\ToolCallException;
 
@@ -293,6 +294,7 @@ final class PeopleTools
                 $target = \ExpenseReport::STATUS_DRAFT;
                 $result = $report->setStatut($target);
             } elseif ($action === 'approve') {
+                Limits::expense($id);
                 $target = \ExpenseReport::STATUS_APPROVED;
                 $result = $report->setApproved($user);
             } elseif ($action === 'refuse') {

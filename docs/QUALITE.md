@@ -83,3 +83,23 @@ Pour réduire les accès, afficher la règle par identifiant utilisateur, par ap
 Pour affiner un modèle, l’enregistrer puis ouvrir « Personnaliser les opérations », modifier les cases et choisir **Personnalisé**. Les suppressions et fusions sont absentes des profils prédéfinis. Une autorisation filtrée par opération ne masque pas les données liées dans les résultats d’autres opérations. Les informations serveur et l’aide filtrée restent accessibles selon les droits. Reconnecter le client pour rafraîchir la liste et vérifier `server_info`.
 
 Sur une démo jetable uniquement, `MCPSERVER_DEMO=1 php dev/demo_policy.php` imprime la liste exhaustive à utiliser comme valeur de `MCPSERVER_POLICY` pour la recette complète. Ne pas utiliser cette liste en production. Sur une démo neuve sans profil et avec les écritures globales ouvertes, `python3 dev/policy_test.py --write-demo` teste le formulaire et les droits. Le compte de démo doit avoir le mot de passe de démonstration et la clé de la recette.
+
+<a id="accord"></a>
+## 2.2 · Accords et plafonds
+
+Dans **Autorisations**, le repère **Accord web** indique les actions qui exigent un accord dans la session Dolibarr de l’utilisateur. C’est le cas notamment des validations, refus, suppressions, règlements et envois. Il s’agit d’une confirmation par le titulaire du compte. Les circuits de double validation natifs continuent de s’appliquer.
+
+1. À la réponse `MCP_APPROVAL_REQUIRED`, aucune action métier n’a encore eu lieu. Présenter le lien sur le domaine de l’ERP au titulaire du compte. Ne jamais approuver pour lui.
+2. Ouvrir le lien avec le même compte, examiner la cible, les paramètres et le montant disponible, puis accepter ou refuser dans les cinq minutes suivant la création. L’ouverture du lien et l’accord seuls n’exécutent rien.
+3. Après accord, répéter une seule fois la demande identique, depuis la même connexion logique. Le serveur consomme l’accord puis applique les contrôles métier. Un argument modifié ou un accord expiré exige une nouvelle décision. En cas de `MCP_APPROVAL_DENIED`, arrêter. En cas d’incertitude réseau, relire la pièce avant de décider de la suite.
+
+L’aperçu est chiffré par Dolibarr dans le répertoire de données, avec une empreinte pour les PDF. Les demandes expirées sont nettoyées au prochain accès du compte. Utiliser un stockage privé et partagé avec verrouillage si plusieurs serveurs PHP traitent les requêtes. La clé d’idempotence, lorsqu’elle est fournie, reste une protection distincte contre les répétitions pendant 24 h. Une relance par devis est admise par fenêtre de cinq minutes, tous comptes de l’entité confondus.
+
+**Configuration** propose deux plafonds facultatifs par entité, dans la monnaie de la société. Un champ vide signifie aucune limite. Zéro bloque les montants positifs. Le seuil exact est admis. Il n’y a aucun cumul quotidien.
+
+- **Document TTC** couvre les validations de ventes et d’achats, l’acceptation d’un devis, l’approbation et la passation d’une commande fournisseur, la validation d’un contrat et l’activation d’un service, l’approbation d’une note de frais. Pour une activation, le montant du contrat est contrôlé à l’exécution.
+- **Règlement** couvre les virements clients et fournisseurs, le total ventilé d’un paiement, l’application d’un avoir et les cotisations.
+
+Un plafond actif bloque les montants invérifiables et les devises étrangères des opérations concernées. Les contrôles sont refaits sur les données métier avant modification. Les brouillons et les décisions de refus restent possibles avec les autorisations requises.
+
+Pour la recette sur base locale jetable uniquement, `dev/approval_test.py` vérifie les décisions via HTTP et `dev/limits_test.py` vérifie les plafonds. Les scénarios historiques d’écriture exigent désormais `MCP_DEMO_APPROVALS=1` avec `MCPSERVER_DEMO=1` et `--write-demo` pour jouer les accords via les formulaires Dolibarr de la démo.

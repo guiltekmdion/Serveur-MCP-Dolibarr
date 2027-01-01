@@ -4,6 +4,7 @@ from collections import Counter
 import datetime
 from functools import lru_cache
 import json
+import os
 import urllib.error
 import urllib.request
 import uuid
@@ -142,9 +143,15 @@ def invoke(tool, reject=False, **values):
     if args.compact:
         read = describe(tool)["annotations"]["readOnlyHint"]
         name = "dolibarr_read" if read else "dolibarr_write"
-        result = rpc("tools/call", name=name, arguments={"name": tool, "arguments": values})
+        values = {"name": tool, "arguments": values}
     else:
-        result = rpc("tools/call", name=tool, arguments=values)
+        name = tool
+    result = rpc("tools/call", name=name, arguments=values)
+    if os.getenv("MCP_DEMO_APPROVALS") == "1":
+        from approval_test import approve_demo
+        if approve_demo(result):
+            result = rpc("tools/call", name=name, arguments=values)
+    assert not result.get("isError") or "MCP_APPROVAL_REQUIRED" not in str(result.get("content", [])), "Accord web de la démo requis"
     assert bool(result.get("isError")) == reject, (tool, result)
     (rejected if reject else tested)[tool] += 1
     return result
