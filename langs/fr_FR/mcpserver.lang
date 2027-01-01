@@ -26,3 +26,4 @@ McpDomainReference=Catégories et devises
 McpServerCompact=Mode compact (recherche à la demande)
 McpServerCompactHint=Six outils au maximum. Les opérations restent filtrées par domaine et par droit. Reconnectez les clients et actualisez leur catalogue après toute modification. Les écritures partagent dolibarr_write. Exigez une confirmation à chaque appel et gardez le mode standard pour les autorisations du client par outil.
 McpPermissions=Autorisations
+McpAudit=Journal

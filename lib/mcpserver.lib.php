@@ -30,6 +30,8 @@ function mcpserverAdminPrepareHead()
     $head[$h][2] = 'oauth';
     $h++;
 
+    $head[$h++] = [dol_buildpath('/mcpserver/admin/audit.php', 1), $langs->trans('McpAudit'), 'audit'];
+
     complete_head_from_modules($conf, $langs, null, $head, $h, 'mcpserver@mcpserver');
     complete_head_from_modules($conf, $langs, null, $head, $h, 'mcpserver@mcpserver', 'remove');
 
