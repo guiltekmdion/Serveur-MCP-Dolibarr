@@ -37,6 +37,10 @@ final class CatalogDomains
             'invoice_record_transfer' => ['sales', 'finance'],
             'shipment_create', 'shipment_validate' => ['shipping', 'sales', 'inventory'],
             'sales_contacts', 'sales_contact' => ['sales', 'crm'],
+            'supplier_price_list', 'supplier_price_history', 'supplier_price_save',
+            'supplier_reception_list', 'supplier_reception_get', 'supplier_reception_create',
+            'supplier_reception_validate', 'supplier_reception_close' => ['purchases', 'inventory'],
+            'supplier_invoice_payments', 'supplier_invoice_record_transfer' => ['purchases', 'finance'],
             'customer_brief' => ['crm', 'sales', 'support'],
             'payment_calendar' => ['sales', 'purchases'],
             default => match (explode('_', $name, 2)[0]) {

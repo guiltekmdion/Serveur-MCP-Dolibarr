@@ -136,30 +136,37 @@ final class FinanceTools
     }
 
     /** @return array{id:int,draft:bool} */
-    #[McpTool(name: 'supplier_order_create', description: 'Créer une commande fournisseur brouillon à une ligne sans la transmettre. Prix unitaire HT en devise société et TVA en pourcentage. Produit achetable facultatif.')]
-    public function addOrder(int $supplier_id, string $description, float $quantity, float $unit_price_ht, float $vat_rate, ?int $product_id = null): array
+    #[McpTool(name: 'supplier_order_create', description: 'Créer une commande fournisseur brouillon à une ligne sans la transmettre. Prix unitaire HT en devise société et TVA en pourcentage. Produit achetable facultatif, sinon préciser service=true pour une prestation libre. Pour un tarif fournisseur, renseigner également price_id et confirmer le prix brut et la remise.')]
+    public function addOrder(int $supplier_id, string $description, float $quantity, float $unit_price_ht, float $vat_rate, ?int $product_id = null, ?int $price_id = null, float $discount_percent = 0, bool $service = false): array
     {
         Access::check('fournisseur', 'commande', 'creer');
         $this->supplier($supplier_id);
         $this->checkPrice($unit_price_ht, $vat_rate);
-        if (!is_finite($quantity) || $quantity <= 0 || getDolGlobalString('SUPPLIER_ORDER_WITH_PREDEFINED_PRICES_ONLY')) {
+        if (!is_finite($quantity) || $quantity <= 0 || !is_finite($discount_percent) || $discount_percent < 0 || $discount_percent >= 100
+            || ($price_id !== null && $product_id === null)
+            || ($price_id === null && getDolGlobalString('SUPPLIER_ORDER_WITH_PREDEFINED_PRICES_ONLY'))) {
             throw new ToolCallException('Quantité positive requise et tarifs libres nécessaires.');
         }
-        $type = 0;
+        $type = (int) $service;
         if ($product_id !== null) {
             $item = Access::one('SELECT fk_product_type FROM '.MAIN_DB_PREFIX.'product WHERE rowid = '.Access::id($product_id)
                 .' AND tobuy = 1 AND entity IN ('.getEntity('product').')');
             $type = in_array($item['fk_product_type'], [1, '1'], true) ? 1 : 0;
             Access::check($type === 1 ? 'service' : 'produit', 'lire');
         }
-        $id = Access::transaction(function () use ($supplier_id, $description, $quantity, $unit_price_ht, $vat_rate, $product_id, $type): int {
+        $id = Access::transaction(function () use ($supplier_id, $description, $quantity, $unit_price_ht, $vat_rate, $product_id, $type, $price_id, $discount_percent): int {
             global $db, $user;
             require_once DOL_DOCUMENT_ROOT.'/fourn/class/fournisseur.commande.class.php';
             require_once DOL_DOCUMENT_ROOT.'/core/lib/price.lib.php';
+            $ref = '';
+            if ($product_id !== null && $price_id !== null) {
+                $ref = SupplierCatalogTools::linePrice($supplier_id, $product_id, $price_id, $quantity, $unit_price_ht, $vat_rate, $discount_percent)['ref'];
+            }
             $doc = new \CommandeFournisseur($db);
             $doc->socid = $supplier_id;
             if ($doc->create($user) <= 0 || $doc->fetch_thirdparty() <= 0
-                || $doc->addline(Access::text($description, 4000), $unit_price_ht, $quantity, $vat_rate, fk_product: $product_id ?? 0, type: $type) <= 0) {
+                || $doc->addline(Access::text($description, 4000), $unit_price_ht, $quantity, $vat_rate, fk_product: $product_id ?? 0,
+                    fk_prod_fourn_price: $price_id ?? 0, ref_supplier: $ref, remise_percent: $discount_percent, type: $type) <= 0) {
                 throw new ToolCallException('Création de la commande fournisseur impossible.');
             }
             return $doc->id;
@@ -303,7 +310,7 @@ final class FinanceTools
      * @param float|null $amount Montant reçu. En son absence, régler tout le solde confirmé.
      * @return array{invoice_id:int,payment_id:int,amount:float,remaining_balance:float,paid:bool}
      */
-    #[McpTool(name: 'invoice_record_transfer', description: 'Enregistrer un virement déjà reçu sur une facture client standard validée, en devise société. Confirmer avec l’utilisateur la facture, le solde avant règlement (expected_balance), le montant (amount, solde entier si omis), le compte, la date AAAA-MM-JJ et la référence bancaire unique avant confirm=true. Aucun virement émis.')]
+    #[McpTool(name: 'invoice_record_transfer', description: 'Enregistrer un virement partiel ou total déjà reçu sur une facture client standard validée, en devise société. Confirmer avec l’utilisateur la facture, le solde avant règlement (expected_balance), le montant (amount, solde entier si omis), le compte, la date AAAA-MM-JJ et la référence bancaire unique avant confirm=true. Aucun virement émis.')]
     public function transfer(int $invoice_id, string $expected_ref, float $expected_balance, int $account_id, string $date, string $bank_reference, bool $confirm = false, #[Schema(type: 'number')] ?float $amount = null): array
     {
         Access::check('facture', 'lire');
