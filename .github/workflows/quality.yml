@@ -1,0 +1,31 @@
+name: Qualité MCP
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  catalogue:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Charger les sources de Dolibarr 24.0.4
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: Dolibarr/dolibarr
+          ref: 4865620345dcca93e42bad34479d19c850bceea2
+          path: .dolibarr
+          persist-credentials: false
+          sparse-checkout: htdocs
+      - name: Installer les dépendances verrouillées
+        run: |
+          composer validate --strict --no-interaction --no-plugins
+          composer install --prefer-dist --no-dev --no-progress --no-interaction --no-plugins --no-scripts
+      - name: Vérifier les sources, les droits simulés, les schémas et la recherche
+        run: bash dev/check.sh .dolibarr/htdocs
