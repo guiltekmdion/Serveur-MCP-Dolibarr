@@ -6,6 +6,7 @@ use Mcp\Server\Exception\ToolCallException;
 use Mcp\Schema\Content\EmbeddedResource;
 use Dolibarr\McpServer\Access;
 use Dolibarr\McpServer\ToolRegistry;
+use Dolibarr\McpServer\Policy;
 use Dolibarr\McpServer\WriteGuard;
 use Mcp\Server\Capability\Attribute\McpTool;
 
@@ -23,7 +24,8 @@ final class WorkspaceTools
             'user_id' => (int) $user->id,
             'currency' => getDolCurrency(),
             'compact' => ToolRegistry::compact(),
-            'read_only' => !empty($user->socid) || Access::readOnly(),
+            'read_only' => !ToolRegistry::writable(),
+            'profiles' => array_map(Policy::label(...), Policy::profiles()),
             'download_enabled' => ToolRegistry::available('document_download'),
             'upload_enabled' => ToolRegistry::available('document_attach'),
             'email_enabled' => ToolRegistry::available('proposal_reminder_send'),

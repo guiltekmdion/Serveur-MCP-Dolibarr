@@ -42,7 +42,7 @@ final class ToolRegistry implements ReferenceHandlerInterface
     public static function available(string $name): bool
     {
         global $user;
-        if (!CatalogDomains::allows($name) || (!in_array($name, self::READS, true) && Access::readOnly())) {
+        if (!Policy::allows($name) || !CatalogDomains::allows($name) || (!in_array($name, self::READS, true) && Access::readOnly())) {
             return false;
         }
         if ($name === 'server_info') {
@@ -306,6 +306,45 @@ final class ToolRegistry implements ReferenceHandlerInterface
         return false;
     }
 
+    public static function isRead(string $name): bool
+    {
+        return in_array($name, self::READS, true);
+    }
+
+    /** @return \Generator<string, array{\ReflectionMethod, string}> */
+    public static function definitions(): \Generator
+    {
+        $files = glob(__DIR__.'/Tools/*Tools.php');
+        if (!$files) {
+            throw new \LogicException('Outils MCP absents.');
+        }
+        foreach ($files as $file) {
+            $class = __NAMESPACE__.'\\Tools\\'.basename($file, '.php');
+            if (!class_exists($class)) {
+                throw new \LogicException('Classe d’outils absente.');
+            }
+            foreach ((new \ReflectionClass($class))->getMethods(\ReflectionMethod::IS_PUBLIC) as $method) {
+                foreach ($method->getAttributes(McpTool::class) as $attr) {
+                    $tool = $attr->newInstance();
+                    $name = $tool->name ?? $method->name;
+                    yield $name => [$method, $tool->description ?? ''];
+                }
+            }
+        }
+    }
+
+    public static function writable(): bool
+    {
+        if (!Access::readOnly()) {
+            foreach (self::definitions() as $name => $_) {
+                if (!self::isRead($name) && self::available($name)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     public static function compact(): bool
     {
         return getDolGlobalString('MCPSERVER_COMPACT') === '1';
@@ -320,41 +359,27 @@ final class ToolRegistry implements ReferenceHandlerInterface
             $builder->addResource([Tools\HelpTools::class, 'guide'], 'dolibarr://help',
                 name: 'dolibarr_guide', description: 'Guide pratique de Dolibarr pour les domaines accessibles.', mimeType: 'application/json');
         }
-        if (CatalogDomains::allows('customer_brief') && Access::can('societe', 'lire')) {
+        if (CatalogDomains::allows('customer_brief') && self::available('thirdparty_get')) {
             $builder->addPrompt([Workflows::class, 'customer'], name: 'customer_brief', description: 'Préparer un rendez-vous client par identifiant de tiers.');
         }
-        if (CatalogDomains::allows('payment_calendar') && Access::can('facture', 'lire') && Access::can('societe', 'lire')) {
+        if (CatalogDomains::allows('payment_calendar') && self::available('invoice_list')) {
             $builder->addPrompt([Workflows::class, 'cash'], name: 'payment_calendar', description: 'Analyser les échéances entre deux dates AAAA-MM-JJ.');
         }
         $compact = self::compact() ? new CompactCatalog($this) : null;
-        $files = glob(__DIR__.'/Tools/*Tools.php');
-        if (!$files) {
-            throw new \LogicException('Outils MCP absents.');
-        }
-        foreach ($files as $file) {
-            $class = __NAMESPACE__.'\\Tools\\'.basename($file, '.php');
-            if (!class_exists($class)) {
-                throw new \LogicException('Classe d’outils absente.');
+        foreach (self::definitions() as $name => [$method, $description]) {
+            $read = in_array($name, self::READS, true);
+            if (!self::available($name)) {
+                continue;
             }
-            foreach ((new \ReflectionClass($class))->getMethods(\ReflectionMethod::IS_PUBLIC) as $method) {
-                foreach ($method->getAttributes(McpTool::class) as $attr) {
-                    $tool = $attr->newInstance();
-                    $name = $tool->name ?? $method->name;
-                    $read = in_array($name, self::READS, true);
-                    if (!self::available($name)) {
-                        continue;
-                    }
-                    $annotations = new ToolAnnotations(readOnlyHint: $read, destructiveHint: !$read,
-                        idempotentHint: $read, openWorldHint: !$read);
-                    if ($compact) {
-                        $compact->add($method, $name, $tool->description, $annotations);
-                        if (!in_array($name, ['server_info', 'dolibarr_help'], true)) {
-                            continue;
-                        }
-                    }
-                    $builder->addTool([$class, $method->name], name: $name, description: $tool->description, annotations: $annotations);
+            $annotations = new ToolAnnotations(readOnlyHint: $read, destructiveHint: !$read,
+                idempotentHint: $read, openWorldHint: !$read);
+            if ($compact) {
+                $compact->add($method, $name, $description, $annotations);
+                if (!in_array($name, ['server_info', 'dolibarr_help'], true)) {
+                    continue;
                 }
             }
+            $builder->addTool([$method->getDeclaringClass()->getName(), $method->name], name: $name, description: $description, annotations: $annotations);
         }
         $compact?->register($builder);
     }
@@ -377,6 +402,9 @@ final class ToolRegistry implements ReferenceHandlerInterface
                 throw new ToolCallException('Argument inconnu. Vérifier les paramètres avec '.$guide.'.');
             }
             if ($reference instanceof ToolReference && !$entry && !$reference->tool->annotations?->readOnlyHint) {
+                if ($reference->tool->name === 'sales_validate' && (!is_string($arguments['kind'] ?? null) || !Policy::canValidate($arguments['kind']))) {
+                    throw new ToolCallException('Le profil MCP ne permet pas de valider ce type de pièce.');
+                }
                 $request = $arguments['_request'] ?? null;
                 if (!$request instanceof CallToolRequest || $request->name !== $reference->tool->name) {
                     throw new ToolCallException('Contexte d’écriture absent ou incohérent.');
