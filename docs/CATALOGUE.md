@@ -1,6 +1,8 @@
-# Catalogue MCP 1.6.0
+# Catalogue MCP 1.7.0
 
-Schémas extraits de `tools/list` sur Dolibarr 24.0.4 avec tous les domaines de la démo, la comptabilité, les écritures, les relances et les deux options de fichiers activés. Le maximum est de 104 outils, dont 52 lectures et 52 écritures. Le catalogue réel dépend des modules, des droits, des [domaines choisis](../README.md#réduire-le-catalogue), des réglages de chaque entité et de la portée de l’[autorisation OAuth](OAUTH.md).
+Schémas extraits de `tools/list` en mode standard sur Dolibarr 24.0.4 avec tous les domaines de la démo, la comptabilité, les écritures, les relances et les deux options de fichiers activés. Le maximum est de 104 outils, dont 52 lectures et 52 écritures. Le catalogue réel dépend des modules, des droits, des [domaines choisis](../README.md#réduire-le-catalogue), des réglages de chaque entité et de la portée de l’[autorisation OAuth](OAUTH.md).
+
+En [mode compact](../README.md#mode-compact), utiliser ces noms comme valeur de `name` dans `dolibarr_describe`, puis dans `dolibarr_read` ou `dolibarr_write` selon le champ `annotations.readOnlyHint`. Les schémas sont identiques dans les deux modes. Pour le détail des vérifications, consulter [la recette 1.7](RECETTE-1.7.md).
 
 Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les dates suivent le format AAAA-MM-JJ. Pour les types et valeurs par défaut, consulter le schéma JSON retourné par le serveur. Voir aussi les [parcours et limites de l’API](API-24.md).
 

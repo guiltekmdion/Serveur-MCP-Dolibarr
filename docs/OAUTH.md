@@ -91,6 +91,8 @@ La première commande doit renvoyer **401** avec `WWW-Authenticate: Bearer`. Les
 
 **Retour local.** L’URI de retour doit être en HTTPS, sauf pour `http://127.0.0.1` ou `http://[::1]`. Par exemple, `http://127.0.0.1:49192/callback` reste lié au port 49192. Le nom `localhost` ne bénéficie pas de cette exception. Dolibarr doit toujours être servi en HTTPS.
 
+Le [mode compact](../README.md#mode-compact) respecte la même portée. Avec `mcp.read`, la recherche exclut toute écriture et l’entrée `dolibarr_write` est absente. Un changement de domaine, de droits ou de portée est contrôlé à l’appel, même si le client conserve un ancien schéma.
+
 ## 4. Paramètres pour les intégrateurs
 
 | Étape | Paramètres attendus |
@@ -130,4 +132,4 @@ Utilisez exclusivement une [démo jetable](https://github.com/guiltekmdion/Serve
 SSL_CERT_FILE=/chemin/vers/autorite-locale.pem python3 dev/oauth_test.py --port 18443 --write-demo
 ```
 
-Omettez `SSL_CERT_FILE` si l’autorité locale est déjà approuvée. Le script teste les clients public et confidentiel, le refus, la lecture seule, l’écriture, les échanges de jetons, leur rotation et la révocation. Il tente de supprimer ses clients et de rétablir l’état initial d’OAuth. Il interroge directement les fichiers de métadonnées. Contrôlez séparément la route publique `/.well-known/` avec les commandes de l’étape 2.
+Si le mode compact est activé dans cette démo, ajoutez `--compact` à la commande. Omettez `SSL_CERT_FILE` si l’autorité locale est déjà approuvée. Le script teste les clients public et confidentiel, le refus, la lecture seule, l’écriture, les échanges de jetons, leur rotation et la révocation. Il tente de supprimer ses clients et de rétablir l’état initial d’OAuth. Il interroge directement les fichiers de métadonnées. Contrôlez séparément la route publique `/.well-known/` avec les commandes de l’étape 2.

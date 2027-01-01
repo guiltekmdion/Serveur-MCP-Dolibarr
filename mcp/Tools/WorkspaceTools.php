@@ -21,6 +21,7 @@ final class WorkspaceTools
             'entity' => (int) $conf->entity,
             'user_id' => (int) $user->id,
             'currency' => getDolCurrency(),
+            'compact' => ToolRegistry::compact(),
             'read_only' => !empty($user->socid) || Access::readOnly(),
             'download_enabled' => ToolRegistry::available('document_download'),
             'upload_enabled' => ToolRegistry::available('document_attach'),

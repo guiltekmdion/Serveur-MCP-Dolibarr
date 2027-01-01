@@ -182,6 +182,11 @@ final class ToolRegistry implements ReferenceHandlerInterface
         return false;
     }
 
+    public static function compact(): bool
+    {
+        return getDolGlobalString('MCPSERVER_COMPACT') === '1';
+    }
+
     public function register(Builder $builder): void
     {
         $builder->setReferenceHandler($this);
@@ -197,6 +202,7 @@ final class ToolRegistry implements ReferenceHandlerInterface
         if (CatalogDomains::allows('payment_calendar') && Access::can('facture', 'lire') && Access::can('societe', 'lire')) {
             $builder->addPrompt([Workflows::class, 'cash'], name: 'payment_calendar', description: 'Analyser les échéances entre deux dates AAAA-MM-JJ.');
         }
+        $compact = self::compact() ? new CompactCatalog($this) : null;
         $files = glob(__DIR__.'/Tools/*Tools.php');
         if (!$files) {
             throw new \LogicException('Outils MCP absents.');
@@ -214,12 +220,19 @@ final class ToolRegistry implements ReferenceHandlerInterface
                     if (!self::available($name)) {
                         continue;
                     }
-                    $builder->addTool([$class, $method->name], name: $name, description: $tool->description,
-                        annotations: new ToolAnnotations(readOnlyHint: $read, destructiveHint: !$read,
-                            idempotentHint: $read, openWorldHint: !$read));
+                    $annotations = new ToolAnnotations(readOnlyHint: $read, destructiveHint: !$read,
+                        idempotentHint: $read, openWorldHint: !$read);
+                    if ($compact) {
+                        $compact->add($method, $name, $tool->description, $annotations);
+                        if (!in_array($name, ['server_info', 'dolibarr_help'], true)) {
+                            continue;
+                        }
+                    }
+                    $builder->addTool([$class, $method->name], name: $name, description: $tool->description, annotations: $annotations);
                 }
             }
         }
+        $compact?->register($builder);
     }
 
     /** @param array<string,mixed> $arguments */
@@ -228,15 +241,19 @@ final class ToolRegistry implements ReferenceHandlerInterface
         global $user, $conf;
         $ok = false;
         try {
-            if ($reference instanceof ToolReference && !self::available($reference->tool->name)) {
+            // Les entrées compactes sont enregistrées par le serveur. Seul leur gestionnaire
+            // peut déléguer une opération à ce même registre, où ses droits sont revérifiés.
+            $entry = is_array($reference->handler) && $reference->handler[0] instanceof CompactCatalog;
+            if ($reference instanceof ToolReference && !$entry && !self::available($reference->tool->name)) {
                 throw new ToolCallException('Outil indisponible pour cette entité ou cet utilisateur.');
             }
             // Un paramètre de livraison partielle mal orthographié ne doit jamais déclencher une livraison complète.
             if ($reference instanceof ToolReference && array_diff_key($arguments, ['_request' => true, '_session' => true], (array) ($reference->tool->inputSchema['properties'] ?? []))) {
-                throw new ToolCallException('Argument inconnu. Vérifier les paramètres avec tools/list.');
+                $guide = self::compact() && !$entry ? 'dolibarr_describe' : 'tools/list';
+                throw new ToolCallException('Argument inconnu. Vérifier les paramètres avec '.$guide.'.');
             }
             $result = (new ReferenceHandler())->handle($reference, $arguments);
-            $ok = true;
+            $ok = !($result instanceof \Mcp\Schema\Result\CallToolResult && $result->isError);
             return $result;
         } finally {
             // Ne pas journaliser les arguments, résultats, en-têtes ou clés API.

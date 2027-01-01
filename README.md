@@ -1,12 +1,12 @@
-# Serveur MCP pour Dolibarr · 1.6.0
+# Serveur MCP pour Dolibarr · 1.7.0
 
 Module PHP natif pour interroger et piloter Dolibarr depuis un client [MCP](https://modelcontextprotocol.io/). Le serveur utilise les classes métier de l’ERP et le [SDK PHP officiel](https://github.com/modelcontextprotocol/php-sdk). Il n’embarque ni agent autonome ni service Node.
 
-**[Connexion OAuth](docs/OAUTH.md)** · **[Opérations avancées et limites de l’API](docs/API-24.md)** · **[Catalogue des 104 outils](docs/CATALOGUE.md)** · **[Audit des 50 cas](docs/AUDIT-MCP.md)** · **[Démo et tests](https://github.com/guiltekmdion/Serveur-MCP-Dolibarr/tree/main/demo)**
+**[Mode compact](#mode-compact)** · **[Recette des 104 opérations](docs/RECETTE-1.7.md)** · **[Connexion OAuth](docs/OAUTH.md)** · **[Opérations avancées et limites de l’API](docs/API-24.md)** · **[Catalogue des 104 outils](docs/CATALOGUE.md)** · **[Audit des 50 cas](docs/AUDIT-MCP.md)** · **[Démo et tests](https://github.com/guiltekmdion/Serveur-MCP-Dolibarr/tree/main/demo)**
 
 ## Installation et mise à jour
 
-La version 1.6 requiert **Dolibarr 24.0 ou ultérieur et PHP 8.2 ou ultérieur**. La recette est réalisée sur Dolibarr 24.0.4. Pour une installation depuis les sources, utiliser Composer 2.
+La version 1.7 requiert **Dolibarr 24.0 ou ultérieur et PHP 8.2 ou ultérieur**. La recette est réalisée sur Dolibarr 24.0.4. Pour une installation depuis les sources, utiliser Composer 2.
 
 ```bash
 cd htdocs/custom
@@ -18,13 +18,15 @@ composer check-platform-reqs --no-dev
 
 Pour une mise à jour, remplacer les fichiers du module puis exécuter les deux commandes Composer dans son répertoire. Reconnecter les clients pour rafraîchir le catalogue. Le SDK 0.10 prend en charge les sessions MCP 2025-11-25 et les requêtes autonomes 2026-07-28.
 
-Pour fabriquer le paquet installable depuis les sources, lancer `bash dev/package.sh /tmp/distribution` avec Composer, zip et unzip. L’archive `module_mcpserver-1.6.0.zip` contient les dépendances de production. Installer cette archive dans Dolibarr via **Configuration → Modules/Applications → Déployer/Installer un module externe**.
+Pour fabriquer le paquet installable depuis les sources, lancer `bash dev/package.sh /tmp/distribution` avec Composer, zip et unzip. L’archive `module_mcpserver-1.7.0.zip` contient les dépendances de production. Installer cette archive dans Dolibarr via **Configuration → Modules/Applications → Déployer/Installer un module externe**.
 
 1. Activer **API REST**, **Serveur MCP** et les modules métier nécessaires.
 2. Attribuer **Accéder au serveur MCP** et les droits métier utiles à chaque utilisateur. Réserver les comptes d’automatisation à leur usage.
 3. Dans les réglages de **Serveur MCP**, sélectionner les domaines utiles et activer le point d’accès. Commencer en lecture seule.
 4. Connecter un client compatible Streamable HTTP à `https://<hôte>/custom/mcpserver/mcp/server.php`. Ajouter le préfixe de l’installation avant `/custom` si nécessaire. Choisir l’une des deux méthodes de connexion ci-dessous.
 5. Contrôler `server_info`, puis `thirdparty_list` avec `{"limit": 5}` si le domaine des tiers est activé. Vérifier les droits avec un compte restreint avant d’ouvrir les écritures.
+
+**Mise à jour vers la 1.7** — Le mode standard reste activé par défaut. La nouvelle option est propre à chaque entité. La mise à jour conserve les domaines sélectionnés et les autorisations OAuth. Le réglage se trouve dans l’onglet **Réglages** et ne nécessite aucune nouvelle table.
 
 **Mise à jour vers la 1.6** — Les intégrations par clé restent utilisables. OAuth est désactivé par défaut. Les dix domaines restent sélectionnés en l’absence de configuration. L’accès aux outils déjà configurés peut se réduire si les droits nécessaires manquent. Sur une installation neuve, le point d’accès est désactivé et la lecture seule est activée. La version minimale déclarée passe de Dolibarr 19 à 24 afin de correspondre aux fonctions métier utilisées.
 
@@ -46,20 +48,57 @@ Demander par exemple « Comment facturer uniquement les trois articles que je vi
 
 Le guide local contient 29 fiches en français. Chaque fiche donne les étapes dans l’interface de Dolibarr, un point de vigilance et les outils correspondants visibles pour la session. Cette recherche par mots-clés ne consulte aucun service externe et ne lance aucune opération métier. Les libellés de menu peuvent varier selon les modules et la version.
 
+## Mode compact
+
+Dans **Serveur MCP → Réglages**, activer **Mode compact (recherche à la demande)**. Actualiser le catalogue dans le client IA et le reconnecter. Vérifier `compact: true` dans `server_info`. Pour retrouver les outils individuels, désactiver la même option et actualiser à nouveau le client.
+
+Le catalogue initial présente au maximum six outils. Les 104 opérations restent disponibles selon les droits et les domaines de l’entité. La correspondance avec les fonctions PHP est interne au serveur. La recherche utilise un vocabulaire local français et anglais. Aucun modèle supplémentaire, service externe ou index de données clients n’intervient.
+
+| Outil visible | Utilisation |
+|---|---|
+| `server_info` | Vérifier le compte, l’entité, le mode et les options. |
+| `dolibarr_help` | Consulter les procédures Dolibarr et les opérations disponibles. |
+| `dolibarr_search` | Trouver les noms, descriptions et indications de lecture seule. Sans `query`, parcourir toutes les pages en passant `next_offset` à `offset` jusqu’à la valeur nulle. Limite de 1 à 20, 10 par défaut. |
+| `dolibarr_describe` | Passer un nom exact pour obtenir son schéma, les champs obligatoires, les précautions et les annotations. |
+| `dolibarr_read` | Appeler une opération de consultation avec `name` et un objet `arguments`. |
+| `dolibarr_write` | Appeler une opération d’écriture après confirmation humaine. Cette entrée disparaît si aucune écriture n’est autorisée. |
+
+### Exemple de facturation partielle
+
+Voici trois appels de consultation successifs, avec un numéro d’expédition fictif. Chaque bloc JSON représente le champ `params` d’une requête `tools/call`.
+
+```json
+{"name":"dolibarr_search","arguments":{"query":"facturation partielle","limit":2}}
+```
+
+```json
+{"name":"dolibarr_describe","arguments":{"name":"shipment_billing_preview"}}
+```
+
+```json
+{"name":"dolibarr_read","arguments":{"name":"shipment_billing_preview","arguments":{"shipment_id":42}}}
+```
+
+Présenter les quantités, le montant TTC et la référence du bon. Après accord, consulter le schéma de `invoice_from_shipment`, puis appeler `dolibarr_write` en utilisant les valeurs relues. La facture reste en brouillon. Une recherche ne déclenche jamais une opération.
+
+**Autorisations du client IA.** Les contrôles Dolibarr, la portée OAuth, les confirmations métier et la journalisation du nom réel restent en vigueur. Côté client, toutes les écritures passent par le même nom. Exiger une confirmation à chaque appel de `dolibarr_write` en présentant son nom métier et ses arguments. Garder le mode standard lorsque le client impose des règles par nom d’outil ou exige un schéma fixe pour chaque action. La même distinction vaut pour les autorisations de lecture par opération. Un client disposant déjà de sa propre recherche différée peut conserver le mode standard.
+
 ## Réduire le catalogue
 
 Dans **Serveur MCP → Réglages**, cocher les domaines utiles à l’entité puis reconnecter le client pour rafraîchir son catalogue. Le filtrage s’applique aux outils, à leur appel direct, aux modèles et à l’aide. L’administrateur sélectionne les fonctionnalités proposées. Les permissions Dolibarr déterminent l’accès aux données et peuvent réduire encore cette sélection. Une pièce commerciale peut toujours contenir des informations liées à d’autres domaines.
 
 | Sélection de référence | Outils | Octets de la réponse JSON-RPC `tools/list` |
 |---|---:|---:|
-| Tous les domaines et droits | 104 | 53 315 |
+| Standard, tous les domaines et droits | 104 | 53 315 |
+| Compact, mêmes droits et 104 opérations | 6 | 2 833 |
+| Compact, lecture seule et 52 opérations | 5 | 2 305 |
 | Tous les domaines en lecture seule, téléchargement autorisé | 52 | 24 271 |
 | Tiers et contacts + Ventes | 42 | 21 919 |
 | Tiers et contacts | 12 | 5 536 |
 | Tiers et contacts sans droit de modification | 6 | 2 451 |
 | Aucun domaine, utilisateur interne | 2 | 933 |
 
-Mesures du SDK avec la configuration simulée de `dev/catalog_test.php`. Le volume réellement chargé dans le contexte dépend du client. L’aide complète et les fichiers sont récupérés à la demande. Les réponses aux appels métier sont distinctes du catalogue.
+Mesures du SDK avec la configuration simulée de `dev/catalog_test.php`. Le volume réellement chargé dans le contexte dépend du client. L’aide complète et les fichiers sont récupérés à la demande. Les réponses de recherche, les schémas demandés et les résultats métier ont un coût supplémentaire. Pour un petit catalogue, le mode standard peut être plus léger. Le profil externe de trois outils passe par exemple de 1 330 à 1 912 octets en mode compact.
 
 Pour créer et valider des livraisons, sélectionner **Expéditions**, **Ventes** et **Produits, services, stocks et entrepôts**. La facturation par expédition nécessite **Expéditions** et **Ventes**. L’enregistrement d’un virement client requiert **Ventes** et **Banque et comptabilité**. Sans domaine, un utilisateur interne autorisé garde `server_info` et `dolibarr_help`.
 
@@ -67,7 +106,7 @@ Pour créer et valider des livraisons, sélectionner **Expéditions**, **Ventes*
 
 Le serveur filtre les domaines selon les modules actifs et les droits de base. Le nombre d’outils visibles peut donc être inférieur aux plafonds ci-dessous. Le contrôle final s’effectue pour chaque appel, sur la pièce et le périmètre commercial. Un utilisateur externe autorisé voit au plus `server_info`, `thirdparty_list` et `thirdparty_get` sur son propre tiers.
 
-| Configuration interne avec tous les domaines actifs et les droits requis | Outils maximum |
+| Configuration interne avec tous les domaines actifs et les droits requis | Opérations maximum |
 |---|---|
 | Lecture seule, sans téléchargement | 51 |
 | Lecture seule avec téléchargement | 52 |
