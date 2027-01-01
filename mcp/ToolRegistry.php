@@ -21,6 +21,7 @@ final class ToolRegistry implements ReferenceHandlerInterface
         'supplier_reception_list', 'supplier_reception_get', 'supplier_invoice_payments', 'supplier_order_methods',
         'invoice_credit_list', 'invoice_payment_list', 'invoice_template_list', 'bank_entry_list',
         'project_opportunity_stages', 'thirdparty_outstanding', 'thirdparty_categories', 'thirdparty_representatives',
+        'dictionary_list', 'knowledge_list', 'knowledge_get', 'sales_links', 'sales_extrafields',
         'product_sell_price', 'supplier_get', 'document_download', 'accounting_entry_list',
         'server_info', 'user_list', 'thirdparty_list', 'thirdparty_get', 'contact_list', 'contact_get',
         'product_stock', 'product_categories', 'product_price_grid', 'product_customer_prices', 'product_barcode_types',
@@ -96,6 +97,20 @@ final class ToolRegistry implements ReferenceHandlerInterface
         }
         if ($name === 'product_customer_prices' && !getDolGlobalInt('PRODUIT_CUSTOMER_PRICES') && !getDolGlobalInt('PRODUIT_CUSTOMER_PRICES_AND_MULTIPRICES')) {
             return false;
+        }
+        if ($name === 'document_list' || $name === 'document_download') {
+            if (Access::can('contrat', 'lire') && Access::can('societe', 'lire')) {
+                return true;
+            }
+        }
+        if ($name === 'dictionary_list') {
+            return Access::can('societe', 'lire');
+        }
+        if ($name === 'knowledge_list' || $name === 'knowledge_get') {
+            return Access::can('knowledgemanagement', 'knowledgerecord', 'read');
+        }
+        if ($name === 'sales_set_extrafield') {
+            return Access::can('societe', 'lire') && self::canModifySale(false);
         }
         if ($name === 'shipment_billing_preview' || $name === 'invoice_from_shipment') {
             return getDolGlobalString('WORKFLOW_BILL_ON_SHIPMENT') !== '0'
