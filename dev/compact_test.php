@@ -54,8 +54,29 @@ function compareCompactCatalog(array $expected, string $profile): void
 function compactChecks(array $full): void
 {
     global $settings, $user;
+    // Le SDK doit refuser les valeurs inconnues avant tout traitement métier.
+    $kinds = array_keys((new ReflectionClass(Dolibarr\McpServer\Tools\SalesTools::class))->getConstant('TYPES'));
+    foreach ($full as $name => $tool) {
+        if (str_starts_with($name, 'sales_') && isset($tool['inputSchema']['properties']['kind'])) {
+            verify(($tool['inputSchema']['properties']['kind']['enum'] ?? []) === $kinds, 'Types de pièce incomplets pour '.$name);
+        }
+    }
+    foreach ([
+        ['sales_links', 'target_kind', $kinds],
+        ['proposal_close', 'decision', ['accepted', 'refused']],
+        ['sales_contact', 'role_code', ['BILLING', 'SHIPPING', 'CUSTOMER']],
+        ['sales_contact', 'action', ['add', 'remove']],
+        ['order_status', 'action', ['close', 'reopen']],
+    ] as [$name, $field, $choices]) {
+        verify(($full[$name]['inputSchema']['properties'][$field]['enum'] ?? []) === $choices, 'Choix incomplets pour '.$name.'.'.$field);
+    }
+    $invalid = ['name' => 'proposal_close', 'arguments' => ['id' => 1, 'decision' => 'maybe', 'expected_ref' => 'D1', 'expected_total_ttc' => 50]];
+    $failure = compactCall($invalid['name'], $invalid['arguments'], true);
+    verify(($failure['error']['data']['validation_errors'][0]['keyword'] ?? '') === 'enum', 'Choix invalide admis en standard');
     compareCompactCatalog($full, 'tous les domaines');
     $settings['MCPSERVER_COMPACT'] = '1';
+    $failure = compactCall('dolibarr_write', $invalid, true);
+    verify(($failure['error']['code'] ?? 0) === -32602, 'Choix invalide admis en compact');
     $read = compactCall('dolibarr_read', ['name' => 'server_info']);
     verify($read === compactCall('server_info', []) && $read['compact'], 'Contexte incohérent');
     $help = compactCall('dolibarr_help', ['query' => 'sous-totaux']);

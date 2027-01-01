@@ -6,6 +6,7 @@ use Mcp\Server\Exception\ToolCallException;
 use Dolibarr\McpServer\Access;
 use Dolibarr\McpServer\Subtotals;
 use Mcp\Server\Capability\Attribute\McpTool;
+use Mcp\Server\Capability\Attribute\Schema;
 
 /**
  * Documents de vente. Les lectures ne renvoient ni notes privées, ni marges par défaut,
@@ -14,6 +15,8 @@ use Mcp\Server\Capability\Attribute\McpTool;
 final class SalesTools
 {
     use \Dolibarr\McpServer\SalesEditing;
+
+    private const KINDS = ['proposal', 'order', 'invoice'];
 
     /** Noms de tables, droits et colonnes internes, jamais fournis par le client. */
     private const TYPES = [
@@ -486,7 +489,7 @@ final class SalesTools
 
     /** @return array<string,int> */
     #[McpTool(name: 'sales_add_title', description: 'Ouvrir une section native en fin de brouillon client (kind proposal, order ou invoice). Niveau 1 par défaut, 2 pour un sous-groupe. Conserver line_id pour sales_add_subtotal.')]
-    public function addTitle(string $kind, int $id, string $title, int $level = 1): array
+    public function addTitle(#[Schema(enum: self::KINDS)] string $kind, int $id, string $title, int $level = 1): array
     {
         $lineId = Access::transaction(fn (): int => Subtotals::append($this->draft($kind, $id), $title, $level, null));
         return ['id' => $id, 'line_id' => $lineId];
@@ -494,7 +497,7 @@ final class SalesTools
 
     /** @return array<string,int> */
     #[McpTool(name: 'sales_add_subtotal', description: 'Clore le dernier titre ouvert avec son vrai sous-total Dolibarr sur brouillon proposal, order ou invoice. title_id est le line_id du titre. Relire subtotal_ht sans le rajouter au total.')]
-    public function addSubtotal(string $kind, int $id, int $title_id): array
+    public function addSubtotal(#[Schema(enum: self::KINDS)] string $kind, int $id, int $title_id): array
     {
         $lineId = Access::transaction(fn (): int => Subtotals::append($this->draft($kind, $id), '', 0, $title_id));
         return ['id' => $id, 'line_id' => $lineId, 'title_id' => $title_id];
@@ -502,7 +505,7 @@ final class SalesTools
 
     /** @return array<string,int> */
     #[McpTool(name: 'sales_remove_line', description: 'Supprimer une ligne simple d’un brouillon client. Indiquer kind (proposal, order ou invoice), id du document et line_id à supprimer.')]
-    public function removeLine(string $kind, int $id, int $line_id): array
+    public function removeLine(#[Schema(enum: self::KINDS)] string $kind, int $id, int $line_id): array
     {
         Access::transaction(function () use ($kind, $id, $line_id): int {
             global $user;
@@ -537,7 +540,7 @@ final class SalesTools
 
     /** @return array<string,mixed> */
     #[McpTool(name: 'proposal_close', description: 'Enregistrer une décision déjà reçue du client sur un devis validé. accepted exige un devis en cours de validité. refused reste possible après expiration. Confirmer référence et TTC. Le motif facultatif reason est ajouté à la note privée. Aucune signature électronique.')]
-    public function closeProposal(int $id, string $decision, string $expected_ref, float $expected_total_ttc, ?string $reason = null): array
+    public function closeProposal(int $id, #[Schema(enum: ['accepted', 'refused'])] string $decision, string $expected_ref, float $expected_total_ttc, ?string $reason = null): array
     {
         if (getDolGlobalString('MAIN_USE_ADVANCED_PERMS')) {
             Access::check('propal', 'propal_advance', 'close');
@@ -720,7 +723,7 @@ final class SalesTools
 
     /** @return array<string,mixed> */
     #[McpTool(name: 'sales_validate', description: 'Valider un brouillon client après accord explicite sur sa référence et son TTC. kind vaut proposal, order ou invoice. Renvoie la référence définitive. Pour un devis, la validation précède la décision du client. Si la commande est déjà expédiée, reconfirmer la facturation intégrale avec confirm_full_order.')]
-    public function validate(string $kind, int $id, string $expected_ref, float $expected_total_ttc, bool $confirm_full_order = false): array
+    public function validate(#[Schema(enum: self::KINDS)] string $kind, int $id, string $expected_ref, float $expected_total_ttc, bool $confirm_full_order = false): array
     {
         $state = [];
         Access::transaction(function () use ($kind, $id, $expected_ref, $expected_total_ttc, $confirm_full_order, &$state): int {
@@ -766,7 +769,7 @@ final class SalesTools
 
     /** @return array<string,mixed> */
     #[McpTool(name: 'sales_links', description: 'Lister les pièces liées dans les deux sens entre deux types de vente. kind et target_kind = proposal, order ou invoice. Vérifier chaque lien avant conversion.')]
-    public function links(string $kind, int $id, string $target_kind, int $limit = 25, int $offset = 0): array
+    public function links(#[Schema(enum: self::KINDS)] string $kind, int $id, #[Schema(enum: self::KINDS)] string $target_kind, int $limit = 25, int $offset = 0): array
     {
         $source = $this->load($kind, $id);
         [$target] = $this->type($target_kind);
@@ -812,7 +815,7 @@ final class SalesTools
 
     /** @return array<string,mixed> */
     #[McpTool(name: 'sales_extrafields', description: 'Lire les champs supplémentaires simples visibles sur une vente (kind = proposal, order ou invoice). Valeurs textuelles, chaîne vide si non renseigné.')]
-    public function extraFields(string $kind, int $id): array
+    public function extraFields(#[Schema(enum: self::KINDS)] string $kind, int $id): array
     {
         $doc = $this->load($kind, $id);
         return ['ref' => $doc->ref, 'fields' => $this->fields($doc)];
@@ -820,7 +823,7 @@ final class SalesTools
 
     /** @return array<string,mixed> */
     #[McpTool(name: 'sales_set_extrafield', description: 'Modifier un seul champ supplémentaire sur un brouillon standard après lecture de sales_extrafields. Reprendre la référence et la valeur exacte, saisir un texte court, un entier ou 0/1 sous forme de chaîne.')]
-    public function setExtraField(string $kind, int $id, string $expected_ref, string $key, string $expected_value, string $value): array
+    public function setExtraField(#[Schema(enum: self::KINDS)] string $kind, int $id, string $expected_ref, string $key, string $expected_value, string $value): array
     {
         Access::transaction(function () use ($kind, $id, $expected_ref, $key, $expected_value, $value): int {
             $doc = $this->draft($kind, $id);

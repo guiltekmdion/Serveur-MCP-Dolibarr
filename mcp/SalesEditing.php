@@ -3,12 +3,17 @@
 namespace Dolibarr\McpServer;
 
 use Mcp\Server\Capability\Attribute\McpTool;
+use Mcp\Server\Capability\Attribute\Schema;
 use Mcp\Server\Exception\ToolCallException;
 use Dolibarr\McpServer\Tools\ContactTools;
 
 /** Édition ciblée des ventes. Les contrôles de pièce et de transaction sont ceux de SalesTools. */
 trait SalesEditing
 {
+    private const CONTACT_ROLES = ['BILLING', 'SHIPPING', 'CUSTOMER'];
+    private const CONTACT_ACTIONS = ['add', 'remove'];
+    private const ORDER_ACTIONS = ['close', 'reopen'];
+
     private function marginAccess(\Propal|\Commande|\Facture $doc, bool $required): bool
     {
         global $user;
@@ -24,7 +29,7 @@ trait SalesEditing
     /** @return array<string,mixed> */
     #[McpTool(name: 'sales_update_line', description: 'Corriger une ligne simple en place sur brouillon proposal, order ou invoice. Relire ref, total_ttc et revision de la ligne. Les champs omis sont conservés. Prix unitaire brut HT avant remise. Coût HT manuel réservé aux droits de marge.')]
     public function updateSaleLine(
-        string $kind, int $id, int $line_id, string $expected_ref, float $expected_total_ttc, string $revision,
+        #[Schema(enum: self::KINDS)] string $kind, int $id, int $line_id, string $expected_ref, float $expected_total_ttc, string $revision,
         ?float $quantity = null, ?float $unit_price_ht = null, ?float $discount_percent = null, ?string $description = null,
         ?float $cost_price_ht = null
     ): array {
@@ -153,7 +158,7 @@ trait SalesEditing
 
     /** @return array<string,int> */
     #[McpTool(name: 'sales_move_line', description: 'Déplacer une ligne simple à la position indiquée (1 = première ligne de la pièce), dans la même section du brouillon proposal, order ou invoice. Les titres et sous-totaux ne peuvent pas être franchis.')]
-    public function moveSaleLine(string $kind, int $id, int $line_id, int $position, string $expected_ref, float $expected_total_ttc): array
+    public function moveSaleLine(#[Schema(enum: self::KINDS)] string $kind, int $id, int $line_id, int $position, string $expected_ref, float $expected_total_ttc): array
     {
         Access::transaction(function () use ($kind, $id, $line_id, $position, $expected_ref, $expected_total_ttc): int {
             $doc = $this->draft($kind, $id);
@@ -201,7 +206,7 @@ trait SalesEditing
     /** @return array<string,mixed> */
     #[McpTool(name: 'sales_update_header', description: 'Modifier référence client, condition ou mode de règlement sur brouillon proposal, order ou invoice. Utiliser uniquement des identifiants actifs. L’échéance de facture est recalculée si les conditions changent.')]
     public function updateSaleHeader(
-        string $kind, int $id, string $expected_ref, ?string $customer_ref = null, ?int $payment_term_id = null, ?int $payment_method_id = null
+        #[Schema(enum: self::KINDS)] string $kind, int $id, string $expected_ref, ?string $customer_ref = null, ?int $payment_term_id = null, ?int $payment_method_id = null
     ): array {
         if ($payment_term_id === null && $payment_method_id === null && $customer_ref === null) {
             throw new ToolCallException('Indiquer la référence client ou les modalités de règlement.');
@@ -259,7 +264,7 @@ trait SalesEditing
 
     /** @return array<string,mixed> */
     #[McpTool(name: 'sales_contacts', description: 'Lister les rôles externes des contacts accessibles du client rattachés au devis, à la commande ou à la facture (kind proposal, order ou invoice).')]
-    public function saleContacts(string $kind, int $id, int $limit = 25, int $offset = 0): array
+    public function saleContacts(#[Schema(enum: self::KINDS)] string $kind, int $id, int $limit = 25, int $offset = 0): array
     {
         global $user;
         Access::check('societe', 'contact', 'lire');
@@ -275,9 +280,11 @@ trait SalesEditing
 
     /** @return array<string,int|string> */
     #[McpTool(name: 'sales_contact', description: 'Associer (add) ou retirer (remove) un rôle externe du client sur un brouillon proposal, order ou invoice. role_code vaut BILLING, SHIPPING ou CUSTOMER. Le contact lui-même est conservé.')]
-    public function changeSaleContact(string $kind, int $id, string $expected_ref, int $contact_id, string $role_code, string $action): array
-    {
-        if (!in_array($action, ['add', 'remove'], true) || !in_array($role_code, ['BILLING', 'SHIPPING', 'CUSTOMER'], true)) {
+    public function changeSaleContact(
+        #[Schema(enum: self::KINDS)] string $kind, int $id, string $expected_ref, int $contact_id,
+        #[Schema(enum: self::CONTACT_ROLES)] string $role_code, #[Schema(enum: self::CONTACT_ACTIONS)] string $action
+    ): array {
+        if (!in_array($action, self::CONTACT_ACTIONS, true) || !in_array($role_code, self::CONTACT_ROLES, true)) {
             throw new ToolCallException('Vérifier l’action et le code du rôle externe.');
         }
         Access::transaction(function () use ($kind, $id, $expected_ref, $contact_id, $role_code, $action): int {
@@ -307,7 +314,7 @@ trait SalesEditing
 
     /** @return array<string,mixed> */
     #[McpTool(name: 'sales_to_draft', description: 'Après accord explicite, remettre en brouillon une pièce validée sans suite ni règlement (proposal, order, invoice). Vérifier que la pièce n’a pas déjà été transmise au client. Les PDF existants devront être renouvelés dans Dolibarr.')]
-    public function unvalidateSale(string $kind, int $id, string $expected_ref, float $expected_total_ttc): array
+    public function unvalidateSale(#[Schema(enum: self::KINDS)] string $kind, int $id, string $expected_ref, float $expected_total_ttc): array
     {
         [$mod] = $this->type($kind);
         Access::check($mod, 'creer');
@@ -360,7 +367,7 @@ trait SalesEditing
 
     /** @return array<string,mixed> */
     #[McpTool(name: 'order_status', description: 'Clôturer (close) ou rouvrir (reopen) une commande non facturée sans expédition après confirmation de la référence et du TTC. Les commandes liées à un bon suivent le circuit de livraison.')]
-    public function changeOrderStatus(int $id, string $action, string $expected_ref, float $expected_total_ttc): array
+    public function changeOrderStatus(int $id, #[Schema(enum: self::ORDER_ACTIONS)] string $action, string $expected_ref, float $expected_total_ttc): array
     {
         if ($action === 'close' && getDolGlobalString('MAIN_USE_ADVANCED_PERMS')) {
             Access::check('commande', 'order_advance', 'close');
@@ -379,7 +386,7 @@ trait SalesEditing
                 throw new ToolCallException('Vérifier le workflow ou la facturation dans Dolibarr.');
             }
             $close = $action === 'close';
-            if (!in_array($action, ['close', 'reopen'], true) || (int) $doc->status !== ($close ? \Commande::STATUS_VALIDATED : \Commande::STATUS_CLOSED)) {
+            if (!in_array($action, self::ORDER_ACTIONS, true) || (int) $doc->status !== ($close ? \Commande::STATUS_VALIDATED : \Commande::STATUS_CLOSED)) {
                 throw new ToolCallException('Action incompatible avec la commande.');
             }
             if (($close ? $doc->cloture($user) : $doc->set_reopen($user)) <= 0) {
