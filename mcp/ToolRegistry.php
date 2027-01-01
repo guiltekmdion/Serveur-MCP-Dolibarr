@@ -19,6 +19,7 @@ final class ToolRegistry implements ReferenceHandlerInterface
         'dolibarr_help', 'shipment_billing_preview', 'sales_contacts',
         'supplier_price_list', 'supplier_price_history', 'supplier_request_list', 'supplier_request_get',
         'supplier_reception_list', 'supplier_reception_get', 'supplier_invoice_payments', 'supplier_order_methods',
+        'invoice_credit_list', 'invoice_payment_list', 'invoice_template_list', 'bank_entry_list',
         'product_sell_price', 'supplier_get', 'document_download', 'accounting_entry_list',
         'server_info', 'user_list', 'thirdparty_list', 'thirdparty_get', 'contact_list', 'contact_get',
         'product_list', 'product_get', 'warehouse_list', 'warehouse_get', 'stock_list', 'stock_movement_list',
@@ -70,8 +71,12 @@ final class ToolRegistry implements ReferenceHandlerInterface
                 && (getDolGlobalString('MAIN_USE_ADVANCED_PERMS')
                     ? Access::can('expedition', 'shipping_advance', 'validate') : Access::can('expedition', 'creer'));
         }
-        if ($name === 'invoice_record_transfer') {
-            return Access::can('facture', 'lire') && Access::can('facture', 'paiement')
+        if ($name === 'invoice_from_contract') {
+            return Access::can('contrat', 'lire') && Access::can('societe', 'lire')
+                && Access::can('facture', 'lire') && Access::can('facture', 'creer');
+        }
+        if ($name === 'invoice_record_transfer' || $name === 'invoice_record_payment') {
+            return Access::can('societe', 'lire') && Access::can('facture', 'lire') && Access::can('facture', 'paiement')
                 && Access::can('banque', 'lire') && Access::can('banque', 'modifier');
         }
         if (in_array($name, ['supplier_price_list', 'supplier_price_history', 'supplier_price_save'], true)) {
@@ -171,7 +176,10 @@ final class ToolRegistry implements ReferenceHandlerInterface
             'product_delete' => Access::can('product', 'supprimer') || Access::can('service', 'supprimer'),
             'warehouse_create' => Access::can('stock', 'creer'),
             'stock_movement_create' => Access::can('stock', 'mouvement', 'creer'),
-            'contract_create' => Access::can('contrat', 'creer'),
+            'contract_create', 'contract_save_line', 'contract_remove_line', 'contract_validate' => Access::can('contrat', 'creer'),
+            'contract_service' => Access::can('contrat', 'activer') || Access::can('contrat', 'desactiver'),
+            'contract_close' => Access::can('contrat', 'creer') && Access::can('contrat', 'desactiver'),
+            'invoice_apply_credit' => Access::can('facture', 'creer') && Access::can('facture', 'paiement'),
             'expense_report_create', 'expense_report_add_line' => Access::can('expensereport', 'creer'),
             'project_create', 'project_update', 'project_status', 'project_assign', 'task_create', 'task_progress' => Access::can('projet', 'creer'),
             'task_log_time' => Access::can('projet', 'time'),

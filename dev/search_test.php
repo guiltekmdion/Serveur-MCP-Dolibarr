@@ -55,13 +55,14 @@ function verifyCompactSearch(array $tools): void
         'tâches projet' => ['task_list'],
         'rappel devis' => ['proposal_reminder_preview', 'proposal_reminder_send'],
         'purchase order approval' => ['supplier_order_approve'],
-        'paiement d’une facture client' => ['invoice_record_transfer'],
+        'paiement d’une facture client' => ['invoice_payment_list', 'invoice_record_payment', 'invoice_record_transfer'],
+        'ventiler un règlement client' => ['invoice_record_payment'],
         'factures en retard' => ['invoice_list', 'supplier_invoice_list'],
         'dépenses' => ['expense_report_get'],
     ];
     foreach ($cases as $query => $expected) {
         $result = CompactSearch::search($tools, $query, count($expected));
-        verify(array_column($result['tools'], 'name') === $expected, 'Classement à revoir pour « '.$query.' »');
+        verify(array_column($result['tools'], 'name') === $expected, 'Classement à revoir pour « '.$query.' » '.json_encode(array_column($result['tools'], 'name')));
     }
 
     $reads = array_filter($tools, static fn (Tool $tool): bool => $tool->annotations->readOnlyHint === true);

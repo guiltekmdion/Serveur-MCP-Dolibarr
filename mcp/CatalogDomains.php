@@ -34,7 +34,8 @@ final class CatalogDomains
         }
         $required = match ($name) {
             'invoice_from_shipment', 'shipment_billing_preview' => ['shipping', 'sales'],
-            'invoice_record_transfer' => ['sales', 'finance'],
+            'invoice_record_transfer', 'invoice_record_payment', 'invoice_payment_list',
+            'invoice_credit_list', 'invoice_apply_credit' => ['sales', 'finance'],
             'shipment_create', 'shipment_validate' => ['shipping', 'sales', 'inventory'],
             'sales_contacts', 'sales_contact' => ['sales', 'crm'],
             'supplier_price_list', 'supplier_price_history', 'supplier_price_save',

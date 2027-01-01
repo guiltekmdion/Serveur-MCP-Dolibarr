@@ -310,92 +310,256 @@ final class FinanceTools
      * @param float|null $amount Montant reçu. En son absence, régler tout le solde confirmé.
      * @return array{invoice_id:int,payment_id:int,amount:float,remaining_balance:float,paid:bool}
      */
-    #[McpTool(name: 'invoice_record_transfer', description: 'Enregistrer un virement partiel ou total déjà reçu sur une facture client standard validée, en devise société. Confirmer avec l’utilisateur la facture, le solde avant règlement (expected_balance), le montant (amount, solde entier si omis), le compte, la date AAAA-MM-JJ et la référence bancaire unique avant confirm=true. Aucun virement émis.')]
+    #[McpTool(name: 'invoice_record_transfer', description: 'Enregistrer un paiement par virement partiel ou total déjà reçu sur une facture client standard validée, en devise société. Confirmer avec l’utilisateur la facture, le solde avant règlement (expected_balance), le montant (amount, solde entier si omis), le compte, la date AAAA-MM-JJ et la référence bancaire unique avant confirm=true. Aucun virement émis.')]
     public function transfer(int $invoice_id, string $expected_ref, float $expected_balance, int $account_id, string $date, string $bank_reference, bool $confirm = false, #[Schema(type: 'number')] ?float $amount = null): array
     {
+        $amount ??= $expected_balance;
+        $payment = $this->record([compact('invoice_id', 'expected_ref', 'expected_balance', 'amount')],
+            $account_id, $date, $bank_reference, $amount, 'VIR', $confirm);
+        return $payment['allocations'][0] + ['payment_id' => $payment['payment_id']];
+    }
+
+    private function outstanding(int $id, string $ref, float $balance): \Facture
+    {
+        global $db;
+        require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+        $invoice = new \Facture($db);
+        if ($invoice->fetch($id) <= 0 || (int) $invoice->status !== \Facture::STATUS_VALIDATED
+            || (int) $invoice->type !== \Facture::TYPE_STANDARD || $invoice->ref !== $ref
+            || (!empty($invoice->multicurrency_code) && $invoice->multicurrency_code !== getDolCurrency())) {
+            throw new ToolCallException('Vérifier la facture, son statut et sa devise.');
+        }
+        Access::party((int) $invoice->socid);
+        if ($balance <= 0 || (float) $invoice->getRemainToPay() !== $balance || !empty($invoice->error)) {
+            throw new ToolCallException('Le solde actuel diffère du montant confirmé.');
+        }
+        return $invoice;
+    }
+
+    private function positiveMoney(mixed $value): float
+    {
+        if ((!is_int($value) && !is_float($value)) || !is_finite($value) || $value <= 0
+            || (float) price2num($value, 'MT') !== (float) $value) {
+            throw new ToolCallException('Montant positif requis dans la précision monétaire de Dolibarr.');
+        }
+        return (float) $value;
+    }
+
+    /**
+     * @param array<mixed> $allocations
+     * @return array{payment_id:int,allocations:list<array{invoice_id:int,amount:float,remaining_balance:float,paid:bool}>}
+     */
+    #[McpTool(name: 'invoice_record_payment', description: 'Enregistrer et ventiler un seul règlement reçu (VIR ou CB) sur 1 à 20 factures standard du même client, en devise société. Faire confirmer chaque solde, part, total, compte, date et référence bancaire unique. Aucun ordre bancaire.')]
+    public function record(
+        #[Schema(type: 'array', minItems: 1, maxItems: 20, items: [
+            'type' => 'object', 'additionalProperties' => false,
+            'required' => ['invoice_id', 'expected_ref', 'expected_balance', 'amount'],
+            'properties' => [
+                'invoice_id' => ['type' => 'integer', 'minimum' => 1],
+                'expected_ref' => ['type' => 'string', 'minLength' => 1],
+                'expected_balance' => ['type' => 'number', 'exclusiveMinimum' => 0],
+                'amount' => ['type' => 'number', 'exclusiveMinimum' => 0],
+            ],
+        ])]
+        array $allocations, int $account_id, string $date, string $bank_reference, float $expected_total, string $mode, bool $confirm = false
+    ): array {
         Access::check('facture', 'lire');
         Access::check('facture', 'paiement');
+        Access::check('societe', 'lire');
         Access::check('banque', 'lire');
         Access::check('banque', 'modifier');
         $day = Access::date($date);
-        if (!$confirm || !is_finite($expected_balance) || $expected_balance <= 0 || $date > date('Y-m-d')) {
-            throw new ToolCallException('Confirmer un solde positif déjà reçu.');
-        }
-        $amount ??= $expected_balance;
-        if (!is_finite($amount) || $amount <= 0 || $amount > $expected_balance
-            || (float) price2num($amount, 'MT') !== $amount || (float) price2num($expected_balance, 'MT') !== $expected_balance) {
-            throw new ToolCallException('Vérifier le montant reçu, sa précision et le solde avant règlement.');
+        if (!$confirm || !in_array($mode, ['VIR', 'CB'], true) || $date > dol_print_date(dol_now(), '%Y-%m-%d')
+            || !$allocations || !array_is_list($allocations) || count($allocations) > 20) {
+            throw new ToolCallException('Confirmer le mode et les montants reçus sur 1 à 20 factures.');
         }
         $bank_reference = Access::text($bank_reference, 50);
         if ($bank_reference === '0' || preg_match('/[\x00-\x1f\x7f]/', $bank_reference)) {
             throw new ToolCallException('Référence bancaire invalide.');
         }
-        $remaining = (float) price2num($expected_balance - $amount, 'MT');
-        $paid = $remaining === 0.0;
-        $paymentId = Access::transaction(function () use (
-            $invoice_id, $expected_ref, $expected_balance, $account_id, $day, $bank_reference, $amount, $remaining, $paid
-        ): int {
+        $targets = $amounts = $result = [];
+        foreach ($allocations as $row) {
+            if (!is_array($row) || count($row) !== 4 || !is_int($row['invoice_id'] ?? null) || !is_string($row['expected_ref'] ?? null)) {
+                throw new ToolCallException('Ventilation incomplète ou champ inconnu.');
+            }
+            $id = Access::id($row['invoice_id']);
+            $balance = $this->positiveMoney($row['expected_balance'] ?? null);
+            $amount = $this->positiveMoney($row['amount'] ?? null);
+            if ($amount > $balance || isset($amounts[$id])) {
+                throw new ToolCallException('Facture en double ou montant supérieur au solde.');
+            }
+            $targets[$id] = [$row['expected_ref'], $balance];
+            $amounts[$id] = $amount;
+            $result[] = ['invoice_id' => $id, 'amount' => $amount, 'remaining_balance' => (float) price2num($balance - $amount, 'MT'), 'paid' => $balance === $amount];
+        }
+        if ($this->positiveMoney($expected_total) !== (float) price2num(array_sum($amounts), 'MT')) {
+            throw new ToolCallException('Le total confirmé ne correspond pas à la ventilation.');
+        }
+
+        $paymentId = Access::transaction(function () use ($targets, $amounts, $result, $account_id, $day, $bank_reference, $mode): int {
             global $db, $user, $conf;
             require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
             require_once DOL_DOCUMENT_ROOT.'/compta/paiement/class/paiement.class.php';
             require_once DOL_DOCUMENT_ROOT.'/compta/bank/class/account.class.php';
-            // Première lecture de la transaction. Deux saisies MCP sur le même compte
-            // ou la même facture doivent relire l'état après le premier enregistrement.
+            // Verrouiller le compte et toutes les pièces avant la première lecture ordinaire.
             $sql = 'SELECT f.rowid FROM '.MAIN_DB_PREFIX.'facture f JOIN '.MAIN_DB_PREFIX.'bank_account a'
                 .' ON a.entity = f.entity AND a.rowid = '.Access::id($account_id)
-                .' WHERE f.rowid = '.Access::id($invoice_id).' AND f.entity = '.((int) $conf->entity)
+                .' WHERE f.rowid IN ('.implode(',', array_keys($targets)).') AND f.entity = '.((int) $conf->entity)
                 ." AND a.clos = 0 AND a.courant = 1 AND a.currency_code = '".$db->escape(getDolCurrency())."'"
-                .Access::scope('f.fk_soc').' FOR UPDATE';
-            $locked = $db->query($sql);
-            if (!$locked || $locked === true || !$db->fetch_object($locked)) {
+                .Access::scope('f.fk_soc').' ORDER BY f.rowid';
+            if (Access::rows($sql, 20, 0, true)['count'] !== count($targets)) {
                 throw new ToolCallException('Facture ou compte courant inaccessible.');
             }
-            $db->free($locked);
-            $invoice = new \Facture($db);
-            if ($invoice->fetch($invoice_id) <= 0 || (int) $invoice->status !== \Facture::STATUS_VALIDATED
-                || (int) $invoice->type !== \Facture::TYPE_STANDARD || $invoice->ref !== $expected_ref
-                || (!empty($invoice->multicurrency_code) && $invoice->multicurrency_code !== getDolCurrency())) {
-                throw new ToolCallException('Vérifier la facture, son statut et sa devise.');
+            $invoices = [];
+            $party = null;
+            foreach ($targets as $id => [$ref, $balance]) {
+                $invoice = $this->outstanding($id, $ref, $balance);
+                $party ??= (int) $invoice->socid;
+                if ($party !== (int) $invoice->socid) {
+                    throw new ToolCallException('Toutes les factures doivent appartenir au même client.');
+                }
+                $this->checkTransferReference($id, $account_id, $bank_reference);
+                $invoices[$id] = $invoice;
             }
-            Access::party((int) $invoice->socid);
-            $balance = (float) $invoice->getRemainToPay();
-            if ($balance <= 0 || $balance !== $expected_balance || !empty($invoice->error)) {
-                throw new ToolCallException('Le solde actuel diffère du montant confirmé.');
-            }
-            $this->checkTransferReference($invoice_id, $account_id, $bank_reference);
-            $mode = Access::one('SELECT id FROM '.MAIN_DB_PREFIX."c_paiement WHERE code = 'VIR' AND active = 1"
+            $method = Access::one('SELECT id FROM '.MAIN_DB_PREFIX."c_paiement WHERE code = '".$db->escape($mode)."' AND active = 1"
                 .' AND type IN (0, 2) AND entity IN ('.getEntity('c_paiement').')');
-            if (!is_numeric($mode['id'])) {
-                throw new ToolCallException('Mode virement indisponible.');
+            if (!is_numeric($method['id'])) {
+                throw new ToolCallException('Mode de règlement indisponible.');
             }
             $payment = new \Paiement($db);
             $payment->datepaye = $day;
-            $payment->amounts = [$invoice_id => $amount];
-            $payment->multicurrency_code = [$invoice_id => getDolCurrency()];
-            $payment->multicurrency_tx = [$invoice_id => 1.0];
-            $payment->paiementid = (int) $mode['id'];
-            $payment->paiementcode = 'VIR';
+            $payment->amounts = $amounts;
+            $payment->multicurrency_code = array_fill_keys(array_keys($amounts), getDolCurrency());
+            $payment->multicurrency_tx = array_fill_keys(array_keys($amounts), 1.0);
+            $payment->paiementid = (int) $method['id'];
+            $payment->paiementcode = $mode;
             $payment->num_payment = $bank_reference;
-            $id = $payment->create($user, (int) $paid);
+            $id = $payment->create($user, 1);
             if ($id <= 0 || $payment->addPaymentToBank($user, 'payment', '(CustomerInvoicePayment)', $account_id, '', '') <= 0) {
                 throw new ToolCallException('Échec de l’enregistrement du règlement.');
             }
-            // Le solde est recalculé par Dolibarr, avoirs et acomptes inclus.
-            $status = $paid ? \Facture::STATUS_CLOSED : \Facture::STATUS_VALIDATED;
-            Access::one('SELECT f.rowid FROM '.MAIN_DB_PREFIX.'facture f'
-                .' JOIN '.MAIN_DB_PREFIX.'paiement_facture pf ON pf.fk_facture = f.rowid'
-                .' JOIN '.MAIN_DB_PREFIX.'paiement p ON p.rowid = pf.fk_paiement'
-                .' JOIN '.MAIN_DB_PREFIX.'bank b ON b.rowid = p.fk_bank'
-                .' WHERE f.rowid = '.$invoice_id.' AND p.rowid = '.$id.' AND b.fk_account = '.$account_id
-                .' AND f.fk_statut = '.$status.' AND f.paye = '.((int) $paid));
-            if ((float) $invoice->getRemainToPay() !== $remaining || !empty($invoice->error)) {
-                throw new ToolCallException('Solde après règlement incohérent, enregistrement annulé.');
+            foreach ($result as $part) {
+                $invoice = $invoices[$part['invoice_id']];
+                $status = $part['paid'] ? \Facture::STATUS_CLOSED : \Facture::STATUS_VALIDATED;
+                Access::one('SELECT f.rowid FROM '.MAIN_DB_PREFIX.'facture f'
+                    .' JOIN '.MAIN_DB_PREFIX.'paiement_facture pf ON pf.fk_facture = f.rowid'
+                    .' JOIN '.MAIN_DB_PREFIX.'paiement p ON p.rowid = pf.fk_paiement'
+                    .' JOIN '.MAIN_DB_PREFIX.'bank b ON b.rowid = p.fk_bank'
+                    .' WHERE f.rowid = '.$part['invoice_id'].' AND p.rowid = '.$id.' AND b.fk_account = '.$account_id
+                    .' AND f.fk_statut = '.$status.' AND f.paye = '.((int) $part['paid']));
+                if ((float) $invoice->getRemainToPay() !== $part['remaining_balance'] || !empty($invoice->error)) {
+                    throw new ToolCallException('Solde après règlement incohérent, enregistrement annulé.');
+                }
             }
             return $id;
         });
-        return [
-            'invoice_id' => $invoice_id, 'payment_id' => $paymentId, 'amount' => $amount,
-            'remaining_balance' => $remaining, 'paid' => $paid,
-        ];
+        return ['payment_id' => $paymentId, 'allocations' => $result];
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'bank_entry_list', description: 'Lire les mouvements comptables d’un compte ouvert par date d’opération, référence et montant. Aucun appel à la banque.')]
+    public function entries(int $account_id, ?string $from = null, ?string $to = null, int $limit = 25, int $offset = 0): array
+    {
+        Access::check('banque', 'lire');
+        $sql = 'SELECT b.rowid AS id, b.dateo, b.datev, b.label, b.num_chq AS reference, b.amount, a.currency_code, b.rappro AS reconciled'
+            .' FROM '.MAIN_DB_PREFIX.'bank b JOIN '.MAIN_DB_PREFIX.'bank_account a ON a.rowid = b.fk_account'
+            .' WHERE a.clos = 0 AND a.entity IN ('.getEntity('bank_account').') AND a.rowid = '.Access::id($account_id)
+            .$this->period('CAST(b.dateo AS DATE)', $from, $to).' ORDER BY b.dateo DESC, b.rowid DESC';
+        return Access::rows($sql, $limit, $offset);
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'invoice_payment_list', description: 'Historique des règlements d’une facture client. Montant ventilé sur cette facture uniquement, sans les autres factures du paiement.')]
+    public function payments(int $invoice_id, int $limit = 25, int $offset = 0): array
+    {
+        Access::check('facture', 'lire');
+        Access::check('societe', 'lire');
+        $sql = 'SELECT p.rowid AS id, p.ref, p.datep, p.num_paiement AS reference, t.code AS mode, pf.amount'
+            .' FROM '.MAIN_DB_PREFIX.'paiement p JOIN '.MAIN_DB_PREFIX.'paiement_facture pf ON pf.fk_paiement = p.rowid'
+            .' JOIN '.MAIN_DB_PREFIX.'facture f ON f.rowid = pf.fk_facture AND f.entity = p.entity'
+            .' JOIN '.MAIN_DB_PREFIX.'societe s ON s.rowid = f.fk_soc LEFT JOIN '.MAIN_DB_PREFIX.'c_paiement t ON t.id = p.fk_paiement'
+            .' WHERE f.rowid = '.Access::id($invoice_id).' AND f.entity IN ('.getEntity('invoice').') AND s.entity IN ('.getEntity('societe').')'
+            .Access::scope('f.fk_soc').' ORDER BY p.datep DESC, p.rowid DESC';
+        return Access::rows($sql, $limit, $offset);
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'invoice_template_list', description: 'Consulter les modèles de factures récurrentes, prochains passages et compteurs. Préciser id pour les lignes d’un modèle, sans générer de facture.')]
+    public function templates(?int $thirdparty_id = null, ?int $id = null, int $limit = 25, int $offset = 0): array
+    {
+        Access::check('facture', 'lire');
+        Access::check('societe', 'lire');
+        $sql = 'SELECT t.rowid AS id, t.titre AS title, t.fk_soc AS thirdparty_id, t.suspended, t.total_ht, t.total_ttc,'
+            .' t.frequency, t.unit_frequency, t.date_when, t.date_last_gen, t.nb_gen_done, t.nb_gen_max, t.auto_validate'
+            .' FROM '.MAIN_DB_PREFIX.'facture_rec t JOIN '.MAIN_DB_PREFIX.'societe s ON s.rowid = t.fk_soc'
+            .' WHERE t.entity IN ('.getEntity('invoice').') AND s.entity IN ('.getEntity('societe').')'.Access::scope('t.fk_soc');
+        if ($thirdparty_id !== null) {
+            $sql .= ' AND t.fk_soc = '.Access::id($thirdparty_id);
+        }
+        if ($id === null) {
+            return Access::rows($sql.' ORDER BY t.rowid DESC', $limit, $offset);
+        }
+        $template = Access::one($sql.' AND t.rowid = '.Access::id($id));
+        $template['lines'] = Access::rows('SELECT rowid AS id, fk_product AS product_id, description, qty, subprice, tva_tx, total_ttc, fk_contract_line'
+            .' FROM '.MAIN_DB_PREFIX.'facturedet_rec WHERE fk_facture = '.$id.' ORDER BY rang, rowid', $limit, $offset);
+        return $template;
+    }
+
+    private function creditsQuery(int $party): string
+    {
+        global $db, $conf;
+        $currency = $db->escape(getDolCurrency());
+        return 'SELECT r.rowid AS credit_id, r.amount_ttc, f.rowid AS source_id, f.ref AS source_ref, f.type AS source_type'
+            .' FROM '.MAIN_DB_PREFIX.'societe_remise_except r JOIN '.MAIN_DB_PREFIX.'facture f'
+            .' ON f.rowid = r.fk_facture_source AND f.entity = r.entity AND f.fk_soc = r.fk_soc'
+            .' WHERE r.discount_type = 0 AND r.fk_facture_line IS NULL AND r.fk_facture IS NULL AND r.amount_ttc > 0'
+            .' AND f.type IN (2,3) AND f.fk_statut = 2 AND f.paye = 1 AND r.entity = '.((int) $conf->entity)
+            ." AND COALESCE(f.multicurrency_code,'') IN ('','".$currency."') AND COALESCE(r.multicurrency_code,'') IN ('','".$currency."')"
+            .' AND r.fk_soc = '.Access::id($party);
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'invoice_credit_list', description: 'Lister les crédits disponibles issus d’avoirs (type 2) et d’acomptes (type 3) clos du client dans la devise société.')]
+    public function credits(int $thirdparty_id, int $limit = 25, int $offset = 0): array
+    {
+        Access::check('facture', 'lire');
+        Access::party($thirdparty_id);
+        return Access::rows($this->creditsQuery($thirdparty_id).' ORDER BY r.rowid DESC', $limit, $offset);
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'invoice_apply_credit', description: 'Après accord, imputer en totalité un crédit disponible (avoir ou acompte) à une facture standard validée du même client. Confirmer les deux références, le solde et le crédit TTC. Si solde nul, la facture sera classée payée.')]
+    public function apply(int $invoice_id, string $expected_ref, float $expected_balance, int $credit_id, string $source_ref, float $expected_credit, bool $confirm = false): array
+    {
+        Access::check('facture', 'lire');
+        Access::check('facture', 'creer');
+        Access::check('facture', 'paiement');
+        if (!$confirm || $this->positiveMoney($expected_credit) > $this->positiveMoney($expected_balance)) {
+            throw new ToolCallException('Confirmer le crédit et contrôler le solde avant imputation.');
+        }
+        $remaining = (float) price2num($expected_balance - $expected_credit, 'MT');
+        Access::transaction(function () use ($invoice_id, $expected_ref, $expected_balance, $credit_id, $source_ref, $expected_credit, $remaining): int {
+            global $db, $user, $conf;
+            require_once DOL_DOCUMENT_ROOT.'/core/class/discount.class.php';
+            $rows = Access::rows('SELECT fk_soc FROM '.MAIN_DB_PREFIX.'facture WHERE rowid = '.Access::id($invoice_id)
+                .' AND entity = '.((int) $conf->entity).Access::scope('fk_soc'), 1, 0, true);
+            $party = $rows['rows'][0]['fk_soc'] ?? null;
+            if (!is_numeric($party)) {
+                throw new ToolCallException('Facture inaccessible.');
+            }
+            $credit = Access::rows($this->creditsQuery((int) $party).' AND r.rowid = '.Access::id($credit_id), 1, 0, true)['rows'][0] ?? [];
+            if (($credit['source_ref'] ?? '') !== $source_ref || !is_numeric($credit['amount_ttc'] ?? null) || (float) $credit['amount_ttc'] !== $expected_credit) {
+                throw new ToolCallException('Crédit indisponible ou différent du montant confirmé.');
+            }
+            $invoice = $this->outstanding($invoice_id, $expected_ref, $expected_balance);
+            $discount = new \DiscountAbsolute($db);
+            if ($discount->fetch($credit_id) <= 0 || $discount->link_to_invoice(0, $invoice_id) <= 0
+                || (float) $invoice->getRemainToPay() !== $remaining || !empty($invoice->error)
+                || ($remaining === 0.0 && $invoice->setPaid($user) <= 0)) {
+                throw new ToolCallException('Imputation refusée ou solde incohérent.');
+            }
+            return $credit_id;
+        });
+        return ['invoice_id' => $invoice_id, 'credit_id' => $credit_id, 'remaining_balance' => $remaining, 'paid' => $remaining === 0.0];
     }
 }
