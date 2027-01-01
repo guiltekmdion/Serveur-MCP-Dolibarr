@@ -1,6 +1,6 @@
-# Catalogue MCP 1.12.0
+# Catalogue MCP 1.13.0
 
-Schémas extraits de `tools/list` en mode standard via le SDK avec les modules, domaines, options et droits simulés de dev/catalog_test.php. Le maximum est de 163 outils, dont 74 lectures et 89 écritures. Le catalogue réel dépend des modules, des droits, des [domaines choisis](../README.md#réduire-le-catalogue), des réglages de chaque entité et de la portée de l’[autorisation OAuth](OAUTH.md).
+Schémas extraits de `tools/list` en mode standard via le SDK avec les modules, domaines, options et droits simulés de dev/catalog_test.php. Le maximum est de 180 outils, dont 84 lectures et 96 écritures. Le catalogue réel dépend des modules, des droits, des [domaines choisis](../README.md#réduire-le-catalogue), des réglages de chaque entité et de la portée de l’[autorisation OAuth](OAUTH.md).
 
 En [mode compact](../README.md#mode-compact), utiliser ces noms comme valeur de `name` dans `dolibarr_describe`, puis dans `dolibarr_read` ou `dolibarr_write` selon le champ `annotations.readOnlyHint`. Les schémas sont identiques dans les deux modes. Pour le détail des vérifications, consulter [la recette 1.7](RECETTE-1.7.md).
 
@@ -72,22 +72,39 @@ Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les 
 | `sales_update_line` | Écriture | **`kind`**, **`id`**, **`line_id`**, **`expected_ref`**, **`expected_total_ttc`**, **`revision`**, `quantity`, `unit_price_ht`, `discount_percent`, `description`, `cost_price_ht` | Corriger une ligne simple en place sur brouillon proposal, order ou invoice. Relire ref, total_ttc et revision de la ligne. Les champs omis sont conservés. Prix unitaire brut HT avant remise. Coût HT manuel réservé aux droits de marge. |
 | `sales_validate` | Écriture | **`kind`**, **`id`**, **`expected_ref`**, **`expected_total_ttc`**, `confirm_full_order` | Valider un brouillon client après accord explicite sur sa référence et son TTC. kind vaut proposal, order ou invoice. Renvoie la référence définitive. Pour un devis, la validation précède la décision du client. Si la commande est déjà expédiée, reconfirmer la facturation intégrale avec confirm_full_order. |
 
-## Produits, services et stocks (12)
+## Produits, services et stocks (29)
 
 | Outil | Accès | Paramètres | Effet |
 |---|---|---|---|
-| `product_create` | Écriture | **`ref`**, **`label`**, **`price_ht`**, **`vat_rate`**, `service` | Créer un produit ou service en vente avec tarif HT simple et TVA en %. |
+| `product_attribute_create` | Écriture | **`ref`**, **`label`**, `attribute_id` | Créer un attribut (par exemple Couleur), ou ajouter une valeur (Bleu) à un attribut existant en précisant attribute_id. |
+| `product_attributes` | Lecture | `attribute_id`, `query`, `limit`, `offset` | Lister les attributs de variante et leurs valeurs. Une ligne par valeur, y compris les attributs sans valeur. |
+| `product_barcode_types` | Lecture | `limit`, `offset` | Lister les types de codes-barres configurés pour renseigner barcode_type_id sur une fiche. |
+| `product_categories` | Lecture | **`product_id`**, `limit`, `offset` | Lister les catégories attribuées au produit ou service. |
+| `product_create` | Écriture | **`ref`**, **`label`**, **`price_ht`**, **`vat_rate`**, `service`, `track_batches` | Créer un produit ou service avec tarif HT simple et TVA en %. track_batches active le suivi par lot à la création du produit. |
+| `product_customer_prices` | Lecture | **`product_id`**, `thirdparty_id`, `limit`, `offset` | Lire les tarifs spécifiques par client, périodes et remises comprises. Pour le montant applicable à une quantité, utiliser product_sell_price. |
 | `product_delete` | Écriture | **`id`**, **`confirm_ref`** | Supprimer un produit inutilisé après confirmation de sa référence exacte. |
-| `product_get` | Lecture | **`id`** | Consulter le prix standard HT, TTC et le taux de TVA d’un produit ou service. |
-| `product_list` | Lecture | `query`, `type`, `limit`, `offset` | Chercher par référence ou libellé, type 0 produit ou 1 service. Tarifs de base. |
+| `product_get` | Lecture | **`id`** | Consulter la fiche, le suivi par lot, le prix standard HT, TTC et la TVA d’un produit ou service. |
+| `product_kit_component` | Écriture | **`product_id`**, **`expected_ref`**, **`component_id`**, **`component_ref`**, **`quantity`**, **`stock_linked`**, `remove` | Après accord, ajouter un produit à un kit simple, ou le retirer avec remove=true. Confirmer les deux références et la quantité. stock_linked=true rend les mouvements futurs solidaires. |
+| `product_kit` | Lecture | **`product_id`**, `parents`, `limit`, `offset` | Lister les composants directs d’un kit, la quantité et le lien de stock. Pour retrouver les kits parents, passer parents=true. |
+| `product_list` | Lecture | `query`, `type`, `limit`, `offset`, `barcode` | Chercher par référence, référence externe ou libellé. Filtre barcode exact si le module est actif. Type 0 produit ou 1 service. |
+| `product_price_grid` | Lecture | **`product_id`**, `price_level`, `limit`, `offset` | Lire les niveaux de vente actifs et les paliers de quantité pour price_level. Le niveau simple est 0, les niveaux multiples commencent à 1. |
 | `product_sell_price` | Lecture | **`product_id`**, **`thirdparty_id`**, `quantity` | Estimer le prix de vente pour un client et une quantité en devise société. Le plus grand seuil atteint et sa remise remplacent la remise client. Aucun devis créé. |
+| `product_set_category` | Écriture | **`product_id`**, **`expected_ref`**, **`category_id`**, **`linked`** | Après accord, rattacher (linked=true) ou détacher (false) une catégorie existante de type produit. Confirmer la référence produit. |
+| `product_stock` | Lecture | **`product_id`** | Calcul Dolibarr du stock physique et théorique global d’un produit. Pour le détail par entrepôt ou lot, appeler stock_list. |
 | `product_update_price` | Écriture | **`id`**, **`price_ht`**, `price_level` | Modifier un tarif HT à TVA constante. En multi-tarifs, préciser price_level (niveau existant). Refuse grilles par quantité et tarifs automatiques. |
+| `product_update` | Écriture | **`id`**, **`expected_ref`**, `label`, `description`, `ref_ext`, `sell`, `buy`, `barcode`, `barcode_type_id` | Modifier après accord une fiche simple, sans toucher au stock ni au tarif. Confirmer la référence actuelle. Renseigner seulement les champs à changer. Pour un code-barres, fournir aussi son type. |
+| `product_variant_create` | Écriture | **`product_id`**, **`expected_ref`**, **`expected_price_ht`**, **`new_ref`**, **`values`**, `price_delta_ht` | Créer après accord une déclinaison de produit à tarif HT simple, avec référence neuve, valeurs d’attributs et écart de prix HT. Confirmer référence et prix HT du parent. |
+| `product_variants` | Lecture | **`product_id`**, `limit`, `offset` | Lister les déclinaisons d’un produit et leurs attributs, une ligne par paire variante/valeur. Avec le produit enfant, retrouver aussi le parent. |
 | `stock_list` | Lecture | `product_id`, `warehouse_id`, `limit`, `offset`, `by_batch` | Quantités physiques par produit et entrepôt. by_batch=true ne liste que les lots avec identifiants et dates de péremption, y compris les lots expirés. |
-| `stock_movement_create` | Écriture | **`product_id`**, **`warehouse_id`**, **`quantity`**, **`label`**, **`confirm_ref`**, `batch_id` | Correction manuelle par quantité signée (+ entrée, − sortie). Confirmer la référence produit. Pour un lot existant, préciser batch_id obtenu via stock_list avec by_batch=true. Séries uniques exclues. |
+| `stock_lot_create` | Écriture | **`product_id`**, **`expected_ref`**, **`batch`**, `eatby`, `sellby` | Créer la fiche d’un lot pour un produit suivi par lot, hors série unique. Dates AAAA-MM-JJ. Cette action seule ne modifie aucune quantité. |
+| `stock_lot_get` | Lecture | **`lot_id`** | Lire la fiche d’un lot par lot_id avec sa référence produit et les dates enregistrées. |
+| `stock_lot_list` | Lecture | `product_id`, `query`, `limit`, `offset` | Retrouver les fiches de lot ou série et leurs dates, même avant mise en stock. lot_id identifie la fiche. batch_id dans stock_list identifie son stock par entrepôt. |
+| `stock_movement_create` | Écriture | **`product_id`**, **`warehouse_id`**, **`quantity`**, **`label`**, **`confirm_ref`**, `batch_id`, `lot_id` | Correction manuelle par quantité signée (+ entrée, − sortie). Confirmer la référence produit. Pour un lot déjà stocké, préciser batch_id via stock_list avec by_batch=true. Pour la première entrée par entrepôt, utiliser lot_id. Séries uniques exclues. |
 | `stock_movement_list` | Lecture | `product_id`, `warehouse_id`, `from`, `until`, `limit`, `offset` | Historique des mouvements avec auteur, dates AAAA-MM-JJ incluses. |
 | `warehouse_create` | Écriture | **`ref`**, `town` | Créer un entrepôt ouvert. |
 | `warehouse_get` | Lecture | **`id`** | Consulter un entrepôt. |
 | `warehouse_list` | Lecture | `limit`, `offset` | Lister les entrepôts et leur statut. |
+| `warehouse_update` | Écriture | **`id`**, **`expected_ref`**, `description`, `address`, `zip`, `town` | Modifier la description ou l’adresse d’un entrepôt après confirmation de sa référence. |
 
 ## Contrats et expéditions (13)
 

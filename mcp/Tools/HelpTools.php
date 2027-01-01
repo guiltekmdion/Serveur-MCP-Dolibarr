@@ -94,21 +94,23 @@ final class HelpTools
         ],
         'produits' => [
             'Vérifier le tarif d’un produit ou d’un service',
-            'produit produits article articles service services catalogue prix tarif tarifs remise remises quantite',
-            ['product_list', 'product_get', 'product_sell_price', 'product_create', 'product_update_price', 'product_delete'],
+            'produit produits article articles service services catalogue prix tarif tarifs remise remises quantite variante variantes attribut kit composants categorie code barres',
+            ['product_list', 'product_get', 'product_sell_price', 'product_create', 'product_update', 'product_update_price', 'product_delete', 'product_price_grid', 'product_customer_prices', 'product_barcode_types', 'product_attributes', 'product_variants', 'product_kit', 'product_categories'],
             [
                 'Dans Produits ou Services, ouvrez la référence et consultez les prix de vente, le taux de TVA et les seuils de quantité.',
                 'Comparez le prix obtenu pour le client et la quantité voulue avec la ligne du devis.',
+                'Pour une variante, retrouvez la référence exacte par les valeurs de ses attributs. Pour un kit, vérifiez les composants et si son mouvement modifie aussi leur stock.',
             ],
             'Vérifiez le niveau de prix du client avant de modifier le tarif du catalogue.',
         ],
         'stock' => [
             'Contrôler le stock par entrepôt et par lot',
             'stock stocks entrepot entrepots lot lots serie inventaire mouvement mouvements correction ajuster corriger peremption',
-            ['stock_list', 'warehouse_list', 'warehouse_get', 'warehouse_create', 'stock_movement_list', 'stock_movement_create'],
+            ['stock_list', 'product_stock', 'stock_lot_list', 'stock_lot_get', 'stock_lot_create', 'warehouse_list', 'warehouse_get', 'warehouse_create', 'warehouse_update', 'stock_movement_list', 'stock_movement_create'],
             [
                 'Sur la fiche produit, ouvrez le stock et repérez l’entrepôt, le lot et sa date de péremption.',
-                'Comparez le comptage physique aux mouvements et aux expéditions en attente. En cas d’écart confirmé, saisissez une correction motivée.',
+                'Le stock théorique tient compte des opérations en cours. Comparez le comptage au stock physique et aux mouvements enregistrés avant une correction.',
+                'Créer une fiche de lot laisse les quantités inchangées. Pour une première entrée manuelle, utilisez lot_id. Pour un lot déjà stocké, retrouvez son batch_id dans cet entrepôt.',
             ],
             'Pour passer de 8 à 6 unités, corrigez de −2. Vérifiez qu’un mouvement automatique n’est pas déjà prévu.',
         ],

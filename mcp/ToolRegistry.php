@@ -23,6 +23,8 @@ final class ToolRegistry implements ReferenceHandlerInterface
         'project_opportunity_stages', 'thirdparty_outstanding', 'thirdparty_categories', 'thirdparty_representatives',
         'product_sell_price', 'supplier_get', 'document_download', 'accounting_entry_list',
         'server_info', 'user_list', 'thirdparty_list', 'thirdparty_get', 'contact_list', 'contact_get',
+        'product_stock', 'product_categories', 'product_price_grid', 'product_customer_prices', 'product_barcode_types',
+        'product_attributes', 'product_variants', 'product_kit', 'stock_lot_list', 'stock_lot_get',
         'product_list', 'product_get', 'warehouse_list', 'warehouse_get', 'stock_list', 'stock_movement_list',
         'proposal_list', 'proposal_get', 'order_list', 'order_get', 'invoice_list', 'invoice_get',
         'invoice_totals', 'document_list', 'proposal_reminder_preview', 'contract_get', 'contract_list',
@@ -67,6 +69,32 @@ final class ToolRegistry implements ReferenceHandlerInterface
             return false;
         }
         if (in_array($name, ['thirdparty_categories', 'thirdparty_category_set'], true) && !Access::can('categorie', 'lire')) {
+            return false;
+        }
+        if (in_array($name, ['product_attributes', 'product_variants', 'product_attribute_create', 'product_variant_create'], true)) {
+            return isModEnabled('variants') && Access::can('product', 'lire')
+                && (in_array($name, self::READS, true) || Access::can('product', 'creer'))
+                && ($name !== 'product_variant_create' || !getDolGlobalInt('MAIN_USE_ADVANCED_PERMS') || Access::can('product', 'product_advance', 'read_prices'));
+        }
+        if ($name === 'product_kit' || $name === 'product_kit_component') {
+            return getDolGlobalInt('PRODUIT_SOUSPRODUITS') && Access::can('product', 'lire')
+                && ($name === 'product_kit' || Access::can('product', 'creer'));
+        }
+        if ($name === 'product_stock' || str_starts_with($name, 'stock_lot_')) {
+            return Access::can('product', 'lire') && Access::can('stock', 'lire')
+                && ($name === 'product_stock' || isModEnabled('productbatch'))
+                && ($name !== 'stock_lot_create' || Access::can('product', 'creer'));
+        }
+        if (in_array($name, ['product_categories', 'product_set_category'], true) && !Access::can('categorie', 'lire')) {
+            return false;
+        }
+        if ($name === 'product_barcode_types' && !Tools\InventoryTools::barcodeAllowed()) {
+            return false;
+        }
+        if (in_array($name, ['product_customer_prices', 'product_sell_price'], true) && !Access::can('societe', 'lire')) {
+            return false;
+        }
+        if ($name === 'product_customer_prices' && !getDolGlobalInt('PRODUIT_CUSTOMER_PRICES') && !getDolGlobalInt('PRODUIT_CUSTOMER_PRICES_AND_MULTIPRICES')) {
             return false;
         }
         if ($name === 'shipment_billing_preview' || $name === 'invoice_from_shipment') {
@@ -200,9 +228,9 @@ final class ToolRegistry implements ReferenceHandlerInterface
             'supplier_add_line', 'supplier_validate' => self::canModifyPurchase($name === 'supplier_validate' && $advanced),
             'shipment_create' => Access::can('expedition', 'creer') && Access::can('commande', 'lire')
                 && Access::can('stock', 'lire') && Access::can('product', 'lire'),
-            'product_create', 'product_update_price' => Access::can('product', 'creer') || Access::can('service', 'creer'),
+            'product_create', 'product_update_price', 'product_update', 'product_set_category' => Access::can('product', 'creer') || Access::can('service', 'creer'),
             'product_delete' => Access::can('product', 'supprimer') || Access::can('service', 'supprimer'),
-            'warehouse_create' => Access::can('stock', 'creer'),
+            'warehouse_create', 'warehouse_update' => Access::can('stock', 'creer'),
             'stock_movement_create' => Access::can('stock', 'mouvement', 'creer'),
             'contract_create', 'contract_save_line', 'contract_remove_line', 'contract_validate' => Access::can('contrat', 'creer'),
             'contract_service' => Access::can('contrat', 'activer') || Access::can('contrat', 'desactiver'),

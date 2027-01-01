@@ -36,6 +36,7 @@ final class User
 $user = new User();
 $conf = (object) ['entity' => 1];
 $settings = ['PROJECT_USE_OPPORTUNITIES' => '1', 'MCPSERVER_READONLY' => '0', 'MCPSERVER_ALLOW_EMAIL' => '1',
+    'BARCODE_USE_ON_PRODUCT' => '1', 'PRODUIT_CUSTOMER_PRICES' => '1', 'PRODUIT_SOUSPRODUITS' => '1',
     'MCPSERVER_ALLOW_UPLOAD' => '1', 'MCPSERVER_ALLOW_DOWNLOAD' => '1',
     'SUBTOTAL_TITLE_PROPAL' => '1', 'SUBTOTAL_PROPAL' => '1'];
 
