@@ -98,6 +98,7 @@ final class ProjectTools
     {
         Access::check('projet', 'lire');
         $sql = 'SELECT p.rowid AS id, p.ref, p.title, p.fk_soc AS thirdparty_id, p.fk_statut AS status,'
+            .(getDolGlobalInt('PROJECT_USE_OPPORTUNITIES') ? ' p.usage_opportunity, p.fk_opp_status AS stage_id, p.opp_percent AS probability, p.opp_amount AS opportunity_amount,' : '')
             .' p.dateo AS start_date, p.datee AS end_date FROM '.MAIN_DB_PREFIX.'projet p WHERE '.$this->scope();
         if ($thirdparty_id !== null) {
             $sql .= ' AND p.fk_soc = '.Access::id($thirdparty_id);
@@ -109,12 +110,14 @@ final class ProjectTools
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'project_get', description: 'Détail d’un projet avec description et dates prévisionnelles.')]
+    #[McpTool(name: 'project_get', description: 'Lire un projet, ses dates et son opportunité commerciale si activée.')]
     public function get(int $id): array
     {
         $p = $this->project($id);
         return ['id' => $id, 'ref' => $p->ref, 'title' => $p->title, 'description' => $p->description,
             'thirdparty_id' => $p->socid, 'status' => (int) $p->status,
+            'opportunity' => getDolGlobalInt('PROJECT_USE_OPPORTUNITIES') && $p->usage_opportunity
+                ? ['stage_id' => (int) $p->opp_status, 'amount' => (float) $p->opp_amount, 'probability' => (float) $p->opp_percent] : null,
             'start_date' => $p->date_start ? dol_print_date($p->date_start, '%Y-%m-%d') : null,
             'end_date' => $p->date_end ? dol_print_date($p->date_end, '%Y-%m-%d') : null];
     }
@@ -282,5 +285,32 @@ final class ProjectTools
             throw new ToolCallException('Saisie de temps refusée.');
         }
         return ['task_id' => $id, 'time_id' => (int) $timeId, 'minutes' => $minutes];
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'project_opportunity_stages', description: 'Lister les étapes commerciales actives et probabilités de référence des opportunités.')]
+    public function stages(int $limit = 25, int $offset = 0): array
+    {
+        Access::check('projet', 'lire');
+        return Access::rows('SELECT rowid AS id, code, label, percent FROM '.MAIN_DB_PREFIX.'c_lead_status WHERE active = 1 ORDER BY position, rowid', $limit, $offset);
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'project_opportunity_update', description: 'Renseigner une opportunité sur un projet non clôturé. Confirmer sa référence et indiquer étape, montant HT en devise société et probabilité de 0 à 100.')]
+    public function opportunity(int $id, string $expected_ref, int $stage_id, float $amount, float $probability): array
+    {
+        global $user;
+        $p = $this->project($id, true);
+        if (!getDolGlobalInt('PROJECT_USE_OPPORTUNITIES') || $expected_ref !== $p->ref || (int) $p->status === \Project::STATUS_CLOSED
+            || !is_finite($amount) || $amount < 0 || !is_finite($probability) || $probability < 0 || $probability > 100) {
+            throw new ToolCallException('Vérifier la référence, l’état du projet, le montant et la probabilité.');
+        }
+        Access::one('SELECT rowid FROM '.MAIN_DB_PREFIX.'c_lead_status WHERE active = 1 AND rowid = '.Access::id($stage_id));
+        $p->usage_opportunity = 1;
+        $p->opp_status = $stage_id;
+        $p->opp_amount = $amount;
+        $p->opp_percent = $probability;
+        Access::transaction(fn (): int => $p->update($user));
+        return $this->get($id);
     }
 }

@@ -123,6 +123,8 @@ class ThirdPartyTools
             'zip' => $obj->zip,
             'town' => $obj->town,
             'vat_number' => $obj->tva_intra,
+            'payment_term_id' => (int) $obj->cond_reglement_id,
+            'payment_type_id' => (int) $obj->mode_reglement_id,
             'status' => (int) $obj->status,
         );
     }
@@ -177,8 +179,9 @@ class ThirdPartyTools
      * @param string|null $email Nouvel email (optionnel)
      * @return array<string, mixed> Statut
      */
-    #[McpTool(name: 'thirdparty_update', description: 'Modifier le nom ou l’adresse électronique du tiers.')]
-    public function update(int $id, ?string $name = null, ?string $email = null): array
+    #[McpTool(name: 'thirdparty_update', description: 'Modifier le nom, les coordonnées et les conditions de règlement du tiers.')]
+    public function update(int $id, ?string $name = null, ?string $email = null, ?string $address = null,
+        ?string $zip = null, ?string $town = null, ?string $phone = null, ?int $payment_term_id = null, ?int $payment_type_id = null): array
     {
         global $db, $user;
         $this->requireRight('societe', 'creer');
@@ -189,7 +192,8 @@ class ThirdPartyTools
         }
         $this->assertAccess($obj);
 
-        if ($name === null && $email === null) {
+        if ($name === null && $email === null && $address === null && $zip === null && $town === null && $phone === null
+            && $payment_term_id === null && $payment_type_id === null) {
             throw new ToolCallException('Modification vide.');
         }
         if ($name !== null) {
@@ -197,6 +201,26 @@ class ThirdPartyTools
         }
         if ($email !== null) {
             $obj->email = Access::email($email);
+        }
+        if ($address !== null) {
+            $obj->address = Access::text($address);
+        }
+        if ($zip !== null) {
+            $obj->zip = Access::text($zip, 25);
+        }
+        if ($town !== null) {
+            $obj->town = Access::text($town, 50);
+        }
+        if ($phone !== null) {
+            $obj->phone = Access::text($phone, 30);
+        }
+        if ($payment_term_id !== null) {
+            Access::one('SELECT rowid FROM '.MAIN_DB_PREFIX.'c_payment_term WHERE entity IN (' .getEntity('c_payment_term').') AND active = 1 AND rowid = '.Access::id($payment_term_id));
+            $obj->cond_reglement_id = $payment_term_id;
+        }
+        if ($payment_type_id !== null) {
+            Access::one('SELECT id FROM '.MAIN_DB_PREFIX.'c_paiement WHERE entity IN (' .getEntity('c_paiement').') AND active = 1 AND id = '.Access::id($payment_type_id));
+            $obj->mode_reglement_id = $payment_type_id;
         }
         if ($obj->update($id, $user) <= 0) {
             throw new ToolCallException('Echec mise a jour.');

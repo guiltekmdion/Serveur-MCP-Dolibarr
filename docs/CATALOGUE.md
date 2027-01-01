@@ -1,20 +1,26 @@
-# Catalogue MCP 1.10.0
+# Catalogue MCP 1.11.0
 
-Schémas extraits de `tools/list` en mode standard via le SDK avec les modules, domaines, options et droits simulés de dev/catalog_test.php. Le maximum est de 138 outils, dont 65 lectures et 73 écritures. Le catalogue réel dépend des modules, des droits, des [domaines choisis](../README.md#réduire-le-catalogue), des réglages de chaque entité et de la portée de l’[autorisation OAuth](OAUTH.md).
+Schémas extraits de `tools/list` en mode standard via le SDK avec les modules, domaines, options et droits simulés de dev/catalog_test.php. Le maximum est de 148 outils, dont 69 lectures et 79 écritures. Le catalogue réel dépend des modules, des droits, des [domaines choisis](../README.md#réduire-le-catalogue), des réglages de chaque entité et de la portée de l’[autorisation OAuth](OAUTH.md).
 
 En [mode compact](../README.md#mode-compact), utiliser ces noms comme valeur de `name` dans `dolibarr_describe`, puis dans `dolibarr_read` ou `dolibarr_write` selon le champ `annotations.readOnlyHint`. Les schémas sont identiques dans les deux modes. Pour le détail des vérifications, consulter [la recette 1.7](RECETTE-1.7.md).
 
 Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les dates suivent le format AAAA-MM-JJ. Pour les types et valeurs par défaut, consulter le schéma JSON retourné par le serveur. Voir aussi les [parcours et limites de l’API](API-24.md).
 
-## Tiers (5)
+## Tiers (11)
 
 | Outil | Accès | Paramètres | Effet |
 |---|---|---|---|
+| `thirdparty_categories` | Lecture | **`id`**, `supplier`, `limit`, `offset` | Lire les catégories du tiers côté client ou fournisseur (supplier=true). |
+| `thirdparty_category_set` | Écriture | **`id`**, **`category_id`**, **`assign`**, **`expected_name`**, **`expected_label`** | Ajouter ou retirer une catégorie client ou fournisseur. Confirmer le nom du tiers et le libellé de la catégorie. |
 | `thirdparty_create` | Écriture | **`name`**, `email`, `client`, `fournisseur`, `address`, `zip`, `town`, `phone` | Créer un tiers. client vaut 0 (aucun), 1 (client), 2 (prospect) ou 3 (les deux). fournisseur vaut 0 ou 1. |
 | `thirdparty_delete` | Écriture | **`id`** | Supprimer un tiers après accord explicite de l’utilisateur. |
 | `thirdparty_get` | Lecture | **`id`** | Consulter un tiers par son identifiant. |
 | `thirdparty_list` | Lecture | `limit`, `offset`, `query` | Lister ou rechercher les tiers par nom, e-mail, code ou SIREN (query). |
-| `thirdparty_update` | Écriture | **`id`**, `name`, `email` | Modifier le nom ou l’adresse électronique du tiers. |
+| `thirdparty_merge` | Écriture | **`keep_id`**, **`remove_id`**, **`keep_name`**, **`remove_name`**, `confirm` | Fusion irréversible de deux tiers par un administrateur. Confirmer explicitement les deux noms et identifiants. Le tiers remove_id sera supprimé avec transfert de ses liens. |
+| `thirdparty_outstanding` | Lecture | **`id`** | Lire les encours TTC client du tiers. Devis, commandes et factures sont séparés et ne doivent pas être additionnés. |
+| `thirdparty_representative_set` | Écriture | **`id`**, **`user_id`**, **`expected_name`**, **`expected_login`**, **`assign`** | Affecter ou retirer un commercial après accord sur le changement d’accès. Confirmer le nom du tiers et le login du commercial. |
+| `thirdparty_representatives` | Lecture | **`id`**, `limit`, `offset` | Lister les commerciaux internes affectés à un tiers. |
+| `thirdparty_update` | Écriture | **`id`**, `name`, `email`, `address`, `zip`, `town`, `phone`, `payment_term_id`, `payment_type_id` | Modifier le nom, les coordonnées et les conditions de règlement du tiers. |
 
 ## Contacts (5)
 
@@ -24,7 +30,7 @@ Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les 
 | `contact_delete` | Écriture | **`id`**, **`confirm_lastname`** | Supprimer un contact après confirmation de son nom de famille exact. |
 | `contact_get` | Lecture | **`id`** | Consulter la fiche professionnelle d’un contact. |
 | `contact_list` | Lecture | `thirdparty_id`, `query`, `limit`, `offset` | Rechercher des contacts accessibles par tiers, nom ou e-mail. |
-| `contact_update` | Écriture | **`id`**, `email`, `phone`, `mobile` | Modifier les coordonnées professionnelles d’un contact. |
+| `contact_update` | Écriture | **`id`**, `email`, `phone`, `mobile`, `lastname`, `firstname`, `job`, `address`, `zip`, `town` | Modifier nom, prénom, fonction, adresse et coordonnées professionnelles d’un contact. |
 
 ## Devis, commandes et factures clients (35)
 
@@ -139,14 +145,16 @@ Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les 
 | `supplier_request_list` | Lecture | `supplier_id`, `id`, `limit`, `offset` | Consulter les demandes de prix adressées aux fournisseurs, brouillons inclus. |
 | `supplier_validate` | Écriture | **`kind`**, **`id`**, **`expected_ref`**, **`expected_total_ttc`** | Après accord humain, valider un brouillon fournisseur (order ou invoice) au montant TTC et à la référence relus. Aucune approbation automatique. |
 
-## Projets, tâches et temps (10)
+## Projets, tâches et temps (12)
 
 | Outil | Accès | Paramètres | Effet |
 |---|---|---|---|
 | `project_assign` | Écriture | **`id`**, **`user_id`** | Ajouter un utilisateur interne actif comme contributeur du projet. Donne accès au projet privé. |
 | `project_create` | Écriture | **`title`**, **`thirdparty_id`**, `description`, `start_date`, `end_date` | Créer un projet privé en brouillon, avec le demandeur comme chef de projet. Dates AAAA-MM-JJ. |
-| `project_get` | Lecture | **`id`** | Détail d’un projet avec description et dates prévisionnelles. |
+| `project_get` | Lecture | **`id`** | Lire un projet, ses dates et son opportunité commerciale si activée. |
 | `project_list` | Lecture | `thirdparty_id`, `status`, `limit`, `offset` | Lister les projets accessibles. Statut 0 brouillon, 1 ouvert, 2 clôturé. |
+| `project_opportunity_stages` | Lecture | `limit`, `offset` | Lister les étapes commerciales actives et probabilités de référence des opportunités. |
+| `project_opportunity_update` | Écriture | **`id`**, **`expected_ref`**, **`stage_id`**, **`amount`**, **`probability`** | Renseigner une opportunité sur un projet non clôturé. Confirmer sa référence et indiquer étape, montant HT en devise société et probabilité de 0 à 100. |
 | `project_status` | Écriture | **`id`**, **`action`** | Valider un projet en brouillon (action open) ou clôturer un projet ouvert (action close). |
 | `project_update` | Écriture | **`id`**, **`description`** | Modifier la description d’un projet non clôturé. |
 | `task_create` | Écriture | **`project_id`**, **`label`**, `description` | Créer une tâche dans un projet ouvert et me l’affecter. |
@@ -154,13 +162,15 @@ Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les 
 | `task_log_time` | Écriture | **`id`**, **`date`**, **`minutes`**, `note` | Saisir mon temps en minutes sur une tâche affectée à mon compte. Date AAAA-MM-JJ. |
 | `task_progress` | Écriture | **`id`**, **`progress`** | Mettre à jour la progression d’une tâche de 0 à 100 %. |
 
-## Tickets, interventions et agenda (10)
+## Tickets, interventions et agenda (12)
 
 | Outil | Accès | Paramètres | Effet |
 |---|---|---|---|
 | `agenda_create` | Écriture | **`label`**, **`date`**, **`time`**, **`minutes`**, `thirdparty_id` | Ajouter un rendez-vous à mon agenda. Date AAAA-MM-JJ et heure locale HH:MM. |
+| `agenda_delete` | Écriture | **`id`**, **`expected_label`** | Supprimer mon rendez-vous individuel après accord explicite et confirmation du libellé exact. |
 | `agenda_get` | Lecture | **`id`** | Consulter le lieu et l’horaire d’un événement de mon agenda. |
 | `agenda_list` | Lecture | `from`, `to`, `thirdparty_id`, `limit`, `offset` | Lister mes événements par date de début inclusive AAAA-MM-JJ et client. |
+| `agenda_update` | Écriture | **`id`**, **`expected_label`**, **`date`**, **`time`**, **`minutes`**, `label`, `location` | Replanifier mon rendez-vous individuel. Confirmer le libellé actuel, la date, l’heure locale HH:MM et la durée en minutes. |
 | `intervention_create` | Écriture | **`thirdparty_id`**, **`description`**, **`date`**, **`time`**, **`minutes`** | Créer une fiche brouillon avec une ligne datée, sans rendez-vous agenda. Date AAAA-MM-JJ et heure locale HH:MM. |
 | `intervention_get` | Lecture | **`id`**, `limit`, `offset` | Consulter une fiche et ses lignes paginées, avec les horaires et les durées en secondes. |
 | `intervention_list` | Lecture | `thirdparty_id`, `from`, `to`, `limit`, `offset` | Lister les fiches par client et date des lignes d’intervention. Période inclusive AAAA-MM-JJ. |

@@ -42,6 +42,9 @@ final class CatalogDomains
             'supplier_reception_list', 'supplier_reception_get', 'supplier_reception_create',
             'supplier_reception_validate', 'supplier_reception_close' => ['purchases', 'inventory'],
             'supplier_invoice_payments', 'supplier_invoice_record_transfer' => ['purchases', 'finance'],
+            'thirdparty_outstanding' => ['crm', 'sales'],
+            'thirdparty_categories', 'thirdparty_category_set' => ['crm', 'reference'],
+            'thirdparty_representatives', 'thirdparty_representative_set' => ['crm', 'people'],
             'customer_brief' => ['crm', 'sales', 'support'],
             'payment_calendar' => ['sales', 'purchases'],
             default => match (explode('_', $name, 2)[0]) {
