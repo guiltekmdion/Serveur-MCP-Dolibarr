@@ -2,7 +2,7 @@
 
 
 def main():
-    from integration import args, call, rpc, token
+    from integration import args, call, catalog, token
 
     if not args.write_demo:
         raise SystemExit("Une démo jetable et --write-demo sont nécessaires.")
@@ -10,7 +10,7 @@ def main():
     assert not info["read_only"] and not info["email_enabled"]
     validate_after_shipment(call, token)
     deliveries(call, token, structured=False)
-    names = {tool["name"] for tool in rpc("tools/list")["tools"]}
+    names = set(catalog())
     if {"sales_add_title", "sales_add_subtotal"} <= names:
         deliveries(call, token + "S", structured=True)
     else:

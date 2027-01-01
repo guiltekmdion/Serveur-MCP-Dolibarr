@@ -99,10 +99,14 @@ def expenses(call, today):
     print("Ajout d’une dépense, contrôle des dates et total de la note vérifiés.")
 
 
-if __name__ == "__main__":
+def main():
     from integration import args, call, today, token
 
     if not args.write_demo:
         raise SystemExit("Une démo locale jetable et --write-demo sont nécessaires.")
     exercise(call, today, token)
     expenses(call, today)
+
+
+if __name__ == "__main__":
+    main()

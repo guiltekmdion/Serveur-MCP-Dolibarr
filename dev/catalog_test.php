@@ -41,7 +41,8 @@ $settings = ['MCPSERVER_READONLY' => '0', 'MCPSERVER_ALLOW_EMAIL' => '1',
 function getDolGlobalString($key, $default = '') { return (string) ($GLOBALS['settings'][$key] ?? $default); }
 function getDolGlobalInt($key, $default = 0) { return (int) getDolGlobalString($key, $default); }
 function isModEnabled($module) { return true; }
-function dol_string_unaccent($text) { return $text; }
+function dol_string_unaccent($text) { return strtr($text, ['É'=>'E','È'=>'E','é'=>'e','è'=>'e','ê'=>'e','ë'=>'e','à'=>'a','â'=>'a','ô'=>'o','î'=>'i','ç'=>'c','û'=>'u']); }
+function getDolCurrency() { return 'EUR'; }
 function dol_syslog(...$args) {}
 
 function verify(bool $ok, string $message): void
@@ -87,6 +88,10 @@ function rejectCall(string $name): void
 }
 
 $full = catalog('Tous les domaines');
+require_once __DIR__.'/search_test.php';
+verifyCompactSearch(array_map(\Mcp\Schema\Tool::fromArray(...), $full));
+require_once __DIR__.'/compact_test.php';
+compactChecks($full);
 foreach (glob(__DIR__.'/../mcp/Tools/*Tools.php') as $path) {
     $class = new ReflectionClass('Dolibarr\\McpServer\\Tools\\'.basename($path, '.php'));
     foreach ($class->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
@@ -141,6 +146,7 @@ $user->denied = [];
 $settings['MAIN_USE_ADVANCED_PERMS'] = '0';
 $settings['MCPSERVER_READONLY'] = '1';
 $readonly = catalog('Tiers, ventes, stocks et expéditions en lecture seule');
+compareCompactCatalog($readonly, 'lecture seule et domaines restreints');
 verify(isset($readonly['shipment_billing_preview']) && !isset($readonly['sales_validate']), 'Lecture seule incomplète');
 foreach ($readonly as $tool) {
     verify($tool['annotations']['readOnlyHint'] === true, 'Écriture dans le catalogue en lecture seule');
@@ -159,3 +165,9 @@ define('MCPSERVER_OAUTH_READONLY', true);
 $oauth = catalog('Tous les domaines, OAuth en lecture seule');
 verify($oauth === array_filter($full, fn ($tool) => $tool['annotations']['readOnlyHint']), 'Périmètre OAuth incorrect');
 rejectCall('proposal_reminder_send');
+
+compareCompactCatalog($oauth, 'OAuth lecture seule');
+$settings['MCPSERVER_COMPACT'] = '1';
+rejectCall('dolibarr_write');
+compactCall('dolibarr_read', ['name' => 'proposal_reminder_send'], true);
+compactCall('dolibarr_describe', ['name' => 'thirdparty_create'], true);

@@ -23,3 +23,5 @@ McpDomainProjects=Projects, tasks and time
 McpDomainSupport=Tickets, interventions and calendar
 McpDomainPeople=Users, leave, expenses and members
 McpDomainReference=Categories and currencies
+McpServerCompact=Compact mode (on-demand search)
+McpServerCompactHint=Up to six tools. Domain and permission filters still apply. Reconnect clients and refresh their catalog after a change. All writes share dolibarr_write. Require confirmation for each call and keep standard mode for client policies that rely on individual tool names.

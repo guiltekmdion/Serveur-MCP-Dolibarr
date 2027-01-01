@@ -1,6 +1,6 @@
 """Recette OAuth sur une démo HTTPS jetable, avec le compte et la clé publics de la démo.
 
-    python3 dev/oauth_test.py --port 18443 --write-demo
+    python3 dev/oauth_test.py --port 18443 --write-demo [--compact]
 
 Le certificat du serveur local doit être approuvé (SSL_CERT_FILE si nécessaire).
 Aucune redirection n'est suivie. Chaque client créé est supprimé à la fin.
@@ -47,7 +47,8 @@ def enabled(page):
 
 
 class Demo:
-    def __init__(self, port):
+    def __init__(self, port, compact=False):
+        self.compact = compact
         self.port = port
         self.base = f"https://127.0.0.1:{port}"
         self.resource = self.base + MCP
@@ -160,7 +161,7 @@ class Demo:
         assert result["access_token"] and result["refresh_token"]
         return result
 
-    def rpc(self, access=None, revoked=False, name=None):
+    def rpc(self, access=None, revoked=False, name=None, arguments=None, status=200):
         version = "2026-07-28"
         method = "tools/call" if name else "tools/list"
         headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json",
@@ -174,9 +175,9 @@ class Demo:
         params = {"_meta": meta}
         if name:
             headers["Mcp-Name"] = name
-            params.update(name=name, arguments={"name": "Écriture OAuth interdite"})
+            params.update(name=name, arguments=arguments or {})
         body = json.dumps(dict(jsonrpc="2.0", id=1, method=method, params=params)).encode()
-        status = (401,) if revoked else (400,) if name else (200,)
+        status = (401,) if revoked else (status,)
         reply, data = self.request(MCP, body=body, headers=headers, status=status)
         if revoked:
             assert 'error="invalid_token"' in reply["WWW-Authenticate"]
@@ -186,7 +187,23 @@ class Demo:
     def tools(self, access=None):
         result = self.rpc(access)["result"]
         assert not result.get("nextCursor")
-        return {tool["name"]: tool["annotations"]["readOnlyHint"] for tool in result["tools"]}
+        visible = {tool["name"]: tool["annotations"]["readOnlyHint"] for tool in result["tools"]}
+        assert ("dolibarr_search" in visible) == self.compact, "Vérifier le mode de la démo et --compact"
+        if not self.compact:
+            return visible
+        operations = {}
+        offset = 0
+        while offset is not None:
+            reply = self.rpc(access, name="dolibarr_search", arguments={"limit": 20, "offset": offset})
+            page = reply["result"]["structuredContent"]
+            for item in page["tools"]:
+                assert item["name"] not in operations
+                operations[item["name"]] = item["readOnlyHint"]
+            offset = page["next_offset"]
+            assert offset is None or offset == len(operations) > 0
+        assert len(operations) == page["total"]
+        assert ("dolibarr_write" in visible) == (False in operations.values())
+        return operations
 
     def exercise(self, client, other, catalog):
         cid = client["client_id"]
@@ -206,8 +223,19 @@ class Demo:
         self.exchange(client, dict(grant_type="refresh_token", refresh_token=tokens["refresh_token"],
                                    resource=self.resource, scope=WRITE), "invalid_scope")
         assert self.tools(tokens["access_token"]) == {name: ro for name, ro in catalog.items() if ro}
-        denied = self.rpc(tokens["access_token"], name="thirdparty_create")
+        access = tokens["access_token"]
+        inputs = {"name": "Écriture OAuth interdite"}
+        denied = self.rpc(access, name="thirdparty_create", arguments=inputs, status=400)
         assert denied["error"]["code"] == -32602 and "Tool not found" in denied["error"]["message"]
+        if self.compact:
+            request = {"name": "thirdparty_create", "arguments": inputs}
+            denied = self.rpc(access, name="dolibarr_write", arguments=request, status=400)
+            assert denied["error"]["code"] == -32602
+            assert self.rpc(access, name="dolibarr_read", arguments=request)["result"]["isError"]
+            hidden = self.rpc(access, name="dolibarr_describe", arguments={"name": "thirdparty_create"})
+            assert hidden["result"]["isError"]
+            info = self.rpc(access, name="dolibarr_read", arguments={"name": "server_info"})
+            assert info["result"]["structuredContent"]["read_only"]
         self.exchange(client, grant, "invalid_grant")
         self.rpc(tokens["access_token"], revoked=True)
 
@@ -226,7 +254,8 @@ class Demo:
 
         current = self.exchange(client, self.authorize(cid, "approve"))
         assert self.tools(current["access_token"]) == catalog
-        self.submit(OAUTH + "/connections.php", action="revoke", client_id=cid)
+        page = self.submit(OAUTH + "/connections.php", action="revoke", client_id=cid)
+        assert page.rstrip().endswith("</html>") and cid not in page, "Page de révocation incomplète"
         self.rpc(current["access_token"], revoked=True)
         self.exchange(client, dict(refresh, refresh_token=current["refresh_token"]), "invalid_grant")
 
@@ -289,7 +318,7 @@ class Demo:
             with self.client(False) as public, self.client(True) as confidential:
                 # Chaque client commence dans un navigateur sans la session d'administration.
                 for client, other in ((public, confidential), (confidential, public)):
-                    Demo(self.port).exercise(client, other, catalog)
+                    Demo(self.port, self.compact).exercise(client, other, catalog)
                     print("Flux OAuth vérifié pour le client", "confidentiel" if client is confidential else "public")
                 if not initial:
                     self.disable((public, confidential), catalog)
@@ -305,7 +334,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--port", type=int, default=18443)
     parser.add_argument("--write-demo", action="store_true")
+    parser.add_argument("--compact", action="store_true", help="Mode compact activé sur la démo")
     args = parser.parse_args()
     if not __debug__ or not args.write_demo or not 1 <= args.port <= 65535:
         parser.error("Démo HTTPS locale en écriture requise. Utiliser --write-demo et Python sans -O.")
-    Demo(args.port).run()
+    Demo(args.port, args.compact).run()

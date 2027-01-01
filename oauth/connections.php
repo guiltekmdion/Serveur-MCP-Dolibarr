@@ -16,15 +16,17 @@ $clients = Settings::clientRows('SELECT c.client_id, c.label, MAX(t.can_write) A
     .' JOIN '.MAIN_DB_PREFIX.'mcpserver_token t ON t.client_id = c.client_id AND t.entity = c.entity WHERE t.'.$where
     .' AND t.consumed = 0 AND t.expires_at > '.time().' GROUP BY c.client_id, c.label ORDER BY c.label, c.client_id');
 mcpOAuthPage('McpOAuthConnections');
-if (!$clients->valid()) {
-    echo '<p>'.$langs->trans('McpOAuthNone').'</p>';
-}
+$hasClients = false;
 foreach ($clients as $app) {
     if (is_string($app['label']) && is_string($app['client_id'])) {
+        $hasClients = true;
         echo '<form method="post" action="connections.php"><input type="hidden" name="token" value="'.newToken().'">'
             .'<input type="hidden" name="client_id" value="'.dol_escape_htmltag($app['client_id']).'">'
             .'<p><strong>'.dol_escape_htmltag($app['label']).'</strong> · '.($app['can_write'] ? 'mcp.read mcp.write' : 'mcp.read')
             .'</p><button name="action" value="revoke">'.$langs->trans('McpOAuthRevoke').'</button></form>';
     }
+}
+if (!$hasClients) {
+    echo '<p>'.$langs->trans('McpOAuthNone').'</p>';
 }
 echo '</main></body></html>';

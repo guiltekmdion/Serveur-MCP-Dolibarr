@@ -19,7 +19,7 @@ final class HelpTools
     private const TOPICS = [
         'acces' => [
             'Vérifier mon compte et retrouver un menu manquant',
-            'acces compte utilisateur utilisateurs droits permission permissions module modules inactif inactifs desactive absent introuvable bloque connexion cle api entite lecture seule mcp menu identifiant passe oauth autorisation consentement revoquer jeton domaines catalogue',
+            'acces compte utilisateur utilisateurs droits permission permissions module modules inactif inactifs desactive absent introuvable bloque connexion cle api entite lecture seule mcp menu identifiant passe oauth autorisation consentement revoquer jeton domaines catalogue compact recherche operations',
             ['server_info', 'user_list', 'dolibarr_help'],
             [
                 'Ouvrez votre profil en haut à droite. Vérifiez le compte et l’entité utilisés par votre assistant.',
@@ -363,7 +363,9 @@ final class HelpTools
             $articles = array_map(static fn (string $id): array => $articles[$id], array_slice($best, 0, 3));
         }
         return ['mode' => $query === null ? 'guide' : 'results',
-            'hint' => 'Les étapes décrivent l’interface Dolibarr. Les outils proposés dépendent de vos droits et de la configuration.',
+            'hint' => ToolRegistry::compact()
+                ? 'Les étapes décrivent l’interface Dolibarr. Les noms proposés sont des opérations. Consulter dolibarr_describe puis utiliser dolibarr_read pour les lectures ou dolibarr_write après confirmation si disponible.'
+                : 'Les étapes décrivent l’interface Dolibarr. Les outils proposés dépendent de vos droits et de la configuration.',
             'topics' => [], 'articles' => array_values($articles)];
     }
 }

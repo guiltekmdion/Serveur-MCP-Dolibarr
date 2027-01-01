@@ -41,6 +41,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $switches = [
     'setenabled' => ['MCPSERVER_ENABLED', 'McpServerEnabled'],
+    'setcompact' => ['MCPSERVER_COMPACT', 'McpServerCompact'],
     'setreadonly' => ['MCPSERVER_READONLY', 'McpServerReadOnly'],
     'setdownload' => ['MCPSERVER_ALLOW_DOWNLOAD', 'McpServerAllowDownload'],
     'setupload' => ['MCPSERVER_ALLOW_UPLOAD', 'McpServerAllowUpload'],
@@ -94,7 +95,11 @@ foreach ($switches as $command => [$constant, $label]) {
     print '<input type="hidden" name="action" value="'.$command.'">';
     print '<button type="submit" class="button" name="value" value="'.($enabled ? '0' : '1').'">';
     print $enabled ? img_picto($langs->trans('Enabled'), 'switch_on') : img_picto($langs->trans('Disabled'), 'switch_off');
-    print '</button></form></td></tr>';
+    print '</button></form>';
+    if ($command === 'setcompact') {
+        print '<p class="opacitymedium">'.$langs->trans('McpServerCompactHint').'</p>';
+    }
+    print '</td></tr>';
 }
 
 $selectedDomains = \Dolibarr\McpServer\CatalogDomains::selected();

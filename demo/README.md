@@ -86,3 +86,33 @@ docker compose exec -w /var/www/html/custom/mcpserver dolibarr php dev/catalog_t
 ```
 
 La [recette OAuth](../docs/OAUTH.md#6-tester-sur-une-démo-locale) utilise un frontal local HTTPS et un certificat approuvé. Le test commence par la page de connexion Dolibarr, crée des clients temporaires et vérifie aussi le maintien des accès par clé API. La démo HTTP standard garde OAuth désactivé.
+
+## Vérifier la parité entre les modes en 1.7
+
+Les tests PHP ci-dessus parcourent les 104 noms et comparent les schémas publiés, les droits et la recherche en français et en anglais. Le test HTTP suivant exécute les opérations sur des données de démonstration. Utiliser uniquement une installation jetable avec les identifiants de démo. Les essais créent et valident des documents, enregistrent des paiements fictifs et modifient le stock.
+
+1. Préparer les conditions de toutes les suites du tableau précédent. Activer la comptabilité en partie double, les commandes et factures fournisseurs, les modules de la démo, les sous-totaux et les options de transmission des PDF. Laisser les relances et le courrier désactivés.
+2. Préparer un compte bancaire courant en EUR de référence `LOCALTEST`, un deuxième utilisateur interne actif et un adhérent actif avec une cotisation. Le premier adhérent renvoyé par `member_list` doit avoir une cotisation. Pour couvrir les lots, préparer le stock prévu dans `inventory_test.py` et exporter `MCP_DEMO_LOT=1`.
+3. Sélectionner tous les domaines et ouvrir les écritures dans cette démo. Commencer en mode standard. Exécuter la première commande, puis activer le mode compact dans les réglages et exécuter la deuxième.
+
+```bash
+python3 ../dev/coverage_test.py --write-demo --report > /tmp/standard.log
+python3 ../dev/coverage_test.py --write-demo --report --compact > /tmp/compact.log
+```
+
+Les deux commandes doivent se terminer sans erreur. La dernière ligne de chaque fichier contient l’empreinte des schémas, le nombre d’appels réussis et les refus attendus par opération. Comparer les résultats à configuration et données de départ équivalentes.
+
+```bash
+python3 - <<'PY'
+import json
+from pathlib import Path
+def bilan(mode):
+    report = json.loads(Path('/tmp/' + mode + '.log').read_text().splitlines()[-1])
+    assert report.pop('mode') == mode
+    return report
+assert bilan('standard') == bilan('compact')
+print('Parité vérifiée')
+PY
+```
+
+Le test couvre les 103 opérations autorisées dans ce profil et le refus d’envoi. La [recette détaillée](../docs/RECETTE-1.7.md) distingue l’essai séparé avec un faux transport. Ne jamais activer le courrier réel pour cette recette. Le test OAuth accepte également `--compact` sur la démo HTTPS.

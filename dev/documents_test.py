@@ -3,7 +3,7 @@
 
 def main():
     import base64
-    from integration import args, call, rpc, token
+    from integration import args, call, invoke, token
 
     if not args.write_demo:
         raise SystemExit("Une démo jetable et --write-demo sont nécessaires.")
@@ -25,7 +25,7 @@ def main():
         if info["download_enabled"]:
             for bad in ["../test.pdf", "/test.pdf", "absent.pdf", ".hidden.pdf", "sous-dossier/test.pdf"]:
                 call("document_download", **obj, filename=bad, reject=True)
-            result = rpc("tools/call", name="document_download", arguments=dict(obj, filename=pdf["name"]))
+            result = invoke("document_download", **obj, filename=pdf["name"])
             resource = result["content"][0]["resource"]
             assert resource["mimeType"] == "application/pdf"
             data = base64.b64decode(resource["blob"], validate=True)
