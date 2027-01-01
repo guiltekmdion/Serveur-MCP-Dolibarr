@@ -11,3 +11,4 @@ find admin core demo dev lib mcp oauth -name '*.php' -print0 | xargs -0 -n1 php 
 python3 -m compileall -q dev
 bash -n dev/package.sh
 php dev/catalog_test.php "$htdocs"
+php dev/write_guard_test.php

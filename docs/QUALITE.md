@@ -54,3 +54,13 @@ Depuis le module, installer les dépendances de `composer.lock` avec Composer 2.
 Pour la recette HTTP, partir de la [démo MariaDB jetable](V115.md#recette-cumulée-des-huit-versions) avec les envois coupés et plusieurs processus PHP. Exécuter `python3 dev/full_test.py --write-demo --report`, puis répéter sur une base neuve en mode compact avec `--compact`. Le parcours lance aussi les tests de stock, de rejeu et de concurrence. Le rapport comptabilise les appels suivis par le client de test. Les courses simultanées sont vérifiées séparément sur le nombre de pièces créées et le motif des refus.
 
 Pour les seules mesures locales, exécuter `python3 dev/concurrency_test.py --write-demo` sur la même configuration. Huit requêtes avec la même clé doivent produire un tiers. Deux facturations simultanées du même bon, sans clé, doivent produire une seule facture. Quatre clients lisent ensuite chacun dix fois la facture et contrôlent les données. Les durées incluent le transport HTTP local après découverte des schémas. La médiane et le 95e centile sont indicatifs et dépendent du serveur.
+
+## 2.0 — Mise à jour et vérification
+
+Conserver la configuration de l’entité, les droits natifs et les réglages OAuth existants. Aucune nouvelle table n’est nécessaire pour ces changements. Vérifier les droits d’écriture du processus PHP sur le répertoire de données. Le serveur refuse une écriture dont le contexte MCP ne correspond pas à l’opération demandée.
+
+Après avoir actualisé le catalogue du client, vérifier `server_info` avec un compte en lecture seule puis avec un compte métier. La configuration maximale expose 198 opérations, dont 93 lectures. En mode compact, le premier catalogue présente six outils au maximum et omet `dolibarr_write` en lecture seule. La recherche et les schémas détaillés sont filtrés selon les droits courants.
+
+Avant de réactiver les automatismes, adapter les appels de suppression de tiers et de validation de factures de livraison. Vérifier le traitement des refus de schéma, des avertissements et de la reprise réseau sur une copie de test. L’envoi de relances doit rester désactivé sur une démo, sauf si un transport de capture strictement local a été installé et vérifié.
+
+Pour vérifier la lecture seule, activer ce réglage sur la démo sans envoi et lancer `python3 dev/readonly_test.py` puis, sur la configuration compacte, `python3 dev/readonly_test.py --compact`. Le nombre de lectures disponibles dépend des modules et tarifs actifs. Le test exige que chaque écriture du catalogue soit masquée et inaccessible. Il ne modifie aucun réglage.

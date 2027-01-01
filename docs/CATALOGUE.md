@@ -1,4 +1,4 @@
-# Catalogue MCP 1.19.0
+# Catalogue MCP 2.0.0
 
 Schémas extraits de `tools/list` en mode standard via le SDK avec les modules, domaines, options et droits simulés de dev/catalog_test.php. Le maximum est de 198 outils, dont 93 lectures et 105 écritures. Le catalogue réel dépend des modules, des droits, des [domaines choisis](../README.md#réduire-le-catalogue), des réglages de chaque entité et de la portée de l’[autorisation OAuth](OAUTH.md).
 

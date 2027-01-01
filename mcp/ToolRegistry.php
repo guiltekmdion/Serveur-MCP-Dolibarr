@@ -2,6 +2,7 @@
 
 namespace Dolibarr\McpServer;
 
+use Mcp\Schema\Request\CallToolRequest;
 use Mcp\Schema\ToolAnnotations;
 use Mcp\Server\Builder;
 use Mcp\Server\Exception\ToolCallException;
@@ -376,7 +377,11 @@ final class ToolRegistry implements ReferenceHandlerInterface
                 throw new ToolCallException('Argument inconnu. Vérifier les paramètres avec '.$guide.'.');
             }
             if ($reference instanceof ToolReference && !$entry && !$reference->tool->annotations?->readOnlyHint) {
-                WriteGuard::reserve($arguments['_request']->getMeta());
+                $request = $arguments['_request'] ?? null;
+                if (!$request instanceof CallToolRequest || $request->name !== $reference->tool->name) {
+                    throw new ToolCallException('Contexte d’écriture absent ou incohérent.');
+                }
+                WriteGuard::reserve($request->getMeta());
             }
             $result = (new ReferenceHandler())->handle($reference, $arguments);
             $ok = !($result instanceof \Mcp\Schema\Result\CallToolResult && $result->isError);
