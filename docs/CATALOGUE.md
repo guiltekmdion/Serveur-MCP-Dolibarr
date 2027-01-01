@@ -1,6 +1,6 @@
-# Catalogue MCP 1.9.0
+# Catalogue MCP 1.10.0
 
-Schémas extraits de `tools/list` en mode standard via le SDK avec les modules, domaines, options et droits simulés de dev/catalog_test.php. Le maximum est de 126 outils, dont 61 lectures et 65 écritures. Le catalogue réel dépend des modules, des droits, des [domaines choisis](../README.md#réduire-le-catalogue), des réglages de chaque entité et de la portée de l’[autorisation OAuth](OAUTH.md).
+Schémas extraits de `tools/list` en mode standard via le SDK avec les modules, domaines, options et droits simulés de dev/catalog_test.php. Le maximum est de 138 outils, dont 65 lectures et 73 écritures. Le catalogue réel dépend des modules, des droits, des [domaines choisis](../README.md#réduire-le-catalogue), des réglages de chaque entité et de la portée de l’[autorisation OAuth](OAUTH.md).
 
 En [mode compact](../README.md#mode-compact), utiliser ces noms comme valeur de `name` dans `dolibarr_describe`, puis dans `dolibarr_read` ou `dolibarr_write` selon le champ `annotations.readOnlyHint`. Les schémas sont identiques dans les deux modes. Pour le détail des vérifications, consulter [la recette 1.7](RECETTE-1.7.md).
 
@@ -26,16 +26,22 @@ Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les 
 | `contact_list` | Lecture | `thirdparty_id`, `query`, `limit`, `offset` | Rechercher des contacts accessibles par tiers, nom ou e-mail. |
 | `contact_update` | Écriture | **`id`**, `email`, `phone`, `mobile` | Modifier les coordonnées professionnelles d’un contact. |
 
-## Devis, commandes et factures clients (29)
+## Devis, commandes et factures clients (35)
 
 | Outil | Accès | Paramètres | Effet |
 |---|---|---|---|
 | `invoice_add_line` | Écriture | **`id`**, **`description`**, **`quantity`**, `unit_price_ht`, `vat_rate`, `product_id`, `service` | Ajouter une ligne à une facture client brouillon, prix unitaire HT et TVA en pourcentage. Sur produit, prix HT omis avec remise client selon product_sell_price, TVA omise selon le tiers. Sinon service libre par défaut. |
+| `invoice_apply_credit` | Écriture | **`invoice_id`**, **`expected_ref`**, **`expected_balance`**, **`credit_id`**, **`source_ref`**, **`expected_credit`**, `confirm` | Après accord, imputer en totalité un crédit disponible (avoir ou acompte) à une facture standard validée du même client. Confirmer les deux références, le solde et le crédit TTC. Si solde nul, la facture sera classée payée. |
 | `invoice_create` | Écriture | **`thirdparty_id`**, `date` | Créer une facture client standard en brouillon vide. Date facultative AAAA-MM-JJ. |
+| `invoice_credit_list` | Lecture | **`thirdparty_id`**, `limit`, `offset` | Lister les crédits disponibles issus d’avoirs (type 2) et d’acomptes (type 3) clos du client dans la devise société. |
+| `invoice_from_contract` | Écriture | **`contract_id`**, **`expected_ref`**, **`expected_total_ttc`** | Après accord sur le contrat et son total TTC, créer une première facture brouillon de toutes ses lignes actives. Refus si ligne inactive, expirée ou facture déjà liée. Aucun échéancier créé. |
 | `invoice_from_order` | Écriture | **`order_id`**, `confirm_full_order` | Facturer la commande ENTIÈRE en brouillon. Si une expédition est validée, exiger un accord explicite via confirm_full_order. Pour les seuls articles expédiés utiliser shipment_billing_preview. |
 | `invoice_from_shipment` | Écriture | **`shipment_id`**, **`expected_ref`**, **`expected_total_ttc`** | Créer une facture brouillon des seuls produits expédiés, sans titres ni sous-totaux de commande, après accord sur la référence et le TTC lus avec shipment_billing_preview. |
 | `invoice_get` | Lecture | `id`, `ref`, `with_margins`, `ref_ext` | Lire une facture client et ses lignes par id ou référence exacte. ref_ext permet une recherche par référence externe. with_margins exige les droits de marge. |
 | `invoice_list` | Lecture | `thirdparty_id`, `status`, `from`, `to`, `limit`, `offset` | Lister les factures clients par tiers, dates incluses AAAA-MM-JJ et statut (0 brouillon, 1 impayée, 2 clôturée, 3 abandonnée). |
+| `invoice_payment_list` | Lecture | **`invoice_id`**, `limit`, `offset` | Historique des règlements d’une facture client. Montant ventilé sur cette facture uniquement, sans les autres factures du paiement. |
+| `invoice_record_payment` | Écriture | **`allocations`**, **`account_id`**, **`date`**, **`bank_reference`**, **`expected_total`**, **`mode`**, `confirm` | Enregistrer et ventiler un seul règlement reçu (VIR ou CB) sur 1 à 20 factures standard du même client, en devise société. Faire confirmer chaque solde, part, total, compte, date et référence bancaire unique. Aucun ordre bancaire. |
+| `invoice_template_list` | Lecture | `thirdparty_id`, `id`, `limit`, `offset` | Consulter les modèles de factures récurrentes, prochains passages et compteurs. Préciser id pour les lignes d’un modèle, sans générer de facture. |
 | `invoice_totals` | Lecture | **`from`**, **`to`**, `thirdparty_id` | Total des factures clients validées ou clôturées, dates incluses AAAA-MM-JJ. Avoirs signés inclus, hors acomptes et pro forma. Ce total ne mesure pas les encaissements. |
 | `order_add_line` | Écriture | **`id`**, **`description`**, **`quantity`**, `unit_price_ht`, `vat_rate`, `product_id`, `service` | Ajouter une ligne à une commande client brouillon, prix unitaire HT et TVA en pourcentage. Sur produit, prix HT omis avec remise client selon product_sell_price, TVA omise selon le tiers. Sinon service libre par défaut. |
 | `order_create` | Écriture | **`thirdparty_id`**, `date` | Créer une commande client en brouillon vide. Date facultative AAAA-MM-JJ. |
@@ -77,31 +83,37 @@ Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les 
 | `warehouse_get` | Lecture | **`id`** | Consulter un entrepôt. |
 | `warehouse_list` | Lecture | `limit`, `offset` | Lister les entrepôts et leur statut. |
 
-## Contrats et expéditions (8)
+## Contrats et expéditions (13)
 
 | Outil | Accès | Paramètres | Effet |
 |---|---|---|---|
+| `contract_close` | Écriture | **`id`**, **`expected_ref`**, **`expected_count`** | Après accord, clôturer maintenant tous les services non clôturés du contrat validé, y compris les lignes jamais activées. Confirmer leur nombre exact dans expected_count. |
 | `contract_create` | Écriture | **`thirdparty_id`**, **`description`**, **`unit_price_ht`**, **`vat_rate`**, **`start`**, `end`, `quantity`, `contract_date`, `signature_user_id`, `followup_user_id` | Créer un contrat brouillon avec une ligne de service HT, TVA en %, dates AAAA-MM-JJ. Les commerciaux de signature et suivi sont par défaut l’utilisateur courant. |
 | `contract_get` | Lecture | **`id`**, `limit`, `offset` | Contrat et lignes de service avec statut, tarifs et dates. Pagination appliquée aux lignes. |
 | `contract_list` | Lecture | `thirdparty_id`, `limit`, `offset` | Lister les contrats par tiers, du plus récent au plus ancien. |
+| `contract_remove_line` | Écriture | **`id`**, **`line_id`**, **`expected_ref`**, **`expected_line_ttc`** | Retirer une ligne initiale d’un contrat brouillon après accord sur sa référence, son identifiant et son montant TTC. Conserver au moins une ligne. |
+| `contract_save_line` | Écriture | **`id`**, **`expected_ref`**, **`action`**, **`description`**, **`unit_price_ht`**, **`quantity`**, **`vat_rate`**, **`start`**, `end`, `line_id` | Ajouter (action add) ou remplacer (update avec line_id) une ligne libre simple d’un contrat brouillon. Renseigner toutes les valeurs HT et dates AAAA-MM-JJ. Sans end, aucune fin prévue. |
+| `contract_service` | Écriture | **`id`**, **`line_id`**, **`expected_ref`**, **`action`**, **`date`**, `comment` | Après accord, activer (activate) une ligne initiale ou arrêter (stop) une ligne active de contrat validé. Date effective AAAA-MM-JJ, fin prévue conservée. |
+| `contract_validate` | Écriture | **`id`**, **`expected_ref`**, **`expected_total_ttc`** | Après accord sur la référence et le TTC de toutes les lignes, valider le contrat brouillon, sans activer les services. Le tiers peut devenir client. |
 | `shipment_billing_preview` | Lecture | **`shipment_id`** | Vérifier la facturation des seuls produits du bon de livraison validé ou clôturé. Lire les quantités, prix, totaux et avertissements. Aucun brouillon créé. |
 | `shipment_create` | Écriture | **`order_id`**, **`warehouse_id`**, `delivery_date`, `lines` | Créer un brouillon d’expédition sur un entrepôt. Sans lines, prendre tout le reliquat hors services. Pour une sélection partielle, utiliser les line_id de order_get et les batch_id de stock_list (by_batch) pour les produits suivis. |
 | `shipment_get` | Lecture | **`id`**, `limit`, `offset`, `with_batches`, `batch_offset` | Consulter une expédition, ses lignes, les factures liées accessibles et la règle de déstockage à la validation. Avec with_batches, inclure les lots, paginés séparément avec batch_offset. |
 | `shipment_list` | Lecture | `thirdparty_id`, `limit`, `offset`, `order_id` | Lister les expéditions par tiers ou commande, dates et numéros de suivi inclus. |
 | `shipment_validate` | Écriture | **`id`**, **`expected_ref`** | Valider définitivement un brouillon d’expédition après accord explicite. Confirmer la référence exacte de shipment_get. Dolibarr peut déduire le stock à la validation. Aucun envoi de courriel demandé. |
 
-## Achats, trésorerie et frais (32)
+## Achats, trésorerie et frais (33)
 
 | Outil | Accès | Paramètres | Effet |
 |---|---|---|---|
 | `accounting_entry_list` | Lecture | **`from`**, **`to`**, `journal`, `account`, `piece`, `limit`, `offset` | Consulter les lignes du grand livre de l’entité active par période incluse AAAA-MM-JJ, journal, compte ou pièce. Aucun marquage d’export. |
 | `bank_account_list` | Lecture | `id`, `query`, `limit`, `offset` | Lister les comptes ouverts et leurs soldes comptables à la date du jour, par id ou recherche sur référence et libellé. Ne consulte pas la banque en ligne. |
+| `bank_entry_list` | Lecture | **`account_id`**, `from`, `to`, `limit`, `offset` | Lire les mouvements comptables d’un compte ouvert par date d’opération, référence et montant. Aucun appel à la banque. |
 | `expense_report_add_line` | Écriture | **`id`**, **`date`**, **`type_id`**, **`description`**, **`amount_ttc`**, **`vat_rate`** | Ajouter une dépense TTC à ma note de frais brouillon. Date AAAA-MM-JJ dans la période de la note, type_id issu de expense_type_list et TVA en pourcentage. |
 | `expense_report_create` | Écriture | **`date`**, **`type_id`**, **`description`**, **`amount_ttc`**, **`vat_rate`**, `end_date` | Créer ma note de frais brouillon avec une première dépense TTC au jour de début, en option une date de fin incluse end_date. Dates AAAA-MM-JJ, type_id issu de expense_type_list, TVA en pourcentage. |
 | `expense_report_get` | Lecture | **`id`**, `limit`, `offset` | Lire une de mes notes de frais et ses lignes. La pagination ne porte que sur les lignes. |
 | `expense_report_list` | Lecture | `from`, `to`, `id`, `limit`, `offset` | Lister uniquement mes notes de frais par date de début AAAA-MM-JJ ou id. Statut 0 brouillon, 2 en attente, 4 annulée, 5 approuvée, 6 payée, 99 refusée. |
 | `expense_type_list` | Lecture | `limit`, `offset` | Lister les catégories de dépenses actives pour créer une note de frais. |
-| `invoice_record_transfer` | Écriture | **`invoice_id`**, **`expected_ref`**, **`expected_balance`**, **`account_id`**, **`date`**, **`bank_reference`**, `confirm`, `amount` | Enregistrer un virement partiel ou total déjà reçu sur une facture client standard validée, en devise société. Confirmer avec l’utilisateur la facture, le solde avant règlement (expected_balance), le montant (amount, solde entier si omis), le compte, la date AAAA-MM-JJ et la référence bancaire unique avant confirm=true. Aucun virement émis. |
+| `invoice_record_transfer` | Écriture | **`invoice_id`**, **`expected_ref`**, **`expected_balance`**, **`account_id`**, **`date`**, **`bank_reference`**, `confirm`, `amount` | Enregistrer un paiement par virement partiel ou total déjà reçu sur une facture client standard validée, en devise société. Confirmer avec l’utilisateur la facture, le solde avant règlement (expected_balance), le montant (amount, solde entier si omis), le compte, la date AAAA-MM-JJ et la référence bancaire unique avant confirm=true. Aucun virement émis. |
 | `supplier_add_line` | Écriture | **`kind`**, **`id`**, **`description`**, **`quantity`**, **`unit_price_ht`**, **`vat_rate`**, `service`, `product_id`, `price_id`, `discount_percent` | Ajouter une ligne à un brouillon fournisseur order ou invoice. Pour un article du catalogue, préciser product_id et price_id de supplier_price_list et confirmer prix HT brut, remise et TVA. Sinon, ligne libre. |
 | `supplier_get` | Lecture | **`kind`**, **`id`**, `limit`, `offset` | Lire une commande (order) ou facture (invoice) fournisseur de l’entité active, ses lignes, ses montants et ses approbations ou son solde. |
 | `supplier_invoice_create` | Écriture | **`supplier_id`**, **`supplier_ref`**, **`date`**, **`due_date`**, **`description`**, **`amount_ht`**, **`vat_rate`**, `service` | Créer une facture fournisseur brouillon à une ligne libre, montant total HT en devise société, TVA en pourcentage, dates AAAA-MM-JJ. Ne pas regrouper des taux différents. |
