@@ -46,3 +46,11 @@ Deux factures de 1,22 € pour une commande de 2,45 € donnent un écart de −
 Quand le stock est mouvementé à la validation, la clôture compare les quantités signées cumulées du bon aux mouvements, par produit stockable et entrepôt. Un mouvement anticipé sous le réglage de déstockage ou d’entrée à la clôture bloque aussi la demande. Le rapprochement ne certifie pas la ventilation par lot. Vérifier les écarts dans Dolibarr avant de reprendre.
 
 Sur la démo MariaDB jetable, exécuter `python3 dev/shipment_billing_test.py --write-demo` puis, seul, `python3 dev/stock_policy_test.py --write-demo`. Ce dernier vérifie la base locale, modifie temporairement des bons de test et les réglages de stock, puis les rétablit. Recommencer en mode compact avec `--compact`.
+
+## 1.19 — Automatiser les contrôles
+
+Depuis le module, installer les dépendances de `composer.lock` avec Composer 2. Exécuter `bash dev/check.sh /chemin/htdocs` pour contrôler la syntaxe des sources et des tests, les schémas avec le SDK, les profils d’accès, les requêtes en langage naturel et les paramètres documentés des 198 opérations. Ces contrôles se passent de base et d’identifiants.
+
+Pour la recette HTTP, partir de la [démo MariaDB jetable](V115.md#recette-cumulée-des-huit-versions) avec les envois coupés et plusieurs processus PHP. Exécuter `python3 dev/full_test.py --write-demo --report`, puis répéter sur une base neuve en mode compact avec `--compact`. Le parcours lance aussi les tests de stock, de rejeu et de concurrence. Le rapport comptabilise les appels suivis par le client de test. Les courses simultanées sont vérifiées séparément sur le nombre de pièces créées et le motif des refus.
+
+Pour les seules mesures locales, exécuter `python3 dev/concurrency_test.py --write-demo` sur la même configuration. Huit requêtes avec la même clé doivent produire un tiers. Deux facturations simultanées du même bon, sans clé, doivent produire une seule facture. Quatre clients lisent ensuite chacun dix fois la facture et contrôlent les données. Les durées incluent le transport HTTP local après découverte des schémas. La médiane et le 95e centile sont indicatifs et dépendent du serveur.

@@ -1,4 +1,4 @@
-"""Recette complète des versions 1.7 à 1.15 sur la démo MariaDB jetable. Voir docs/V115.md."""
+"""Recette complète des parcours métier et de la concurrence sur la démo MariaDB jetable. Voir docs/V115.md."""
 import json
 import os
 from pathlib import Path
@@ -27,6 +27,8 @@ def main():
     report, api.args.report = api.args.report, False
     run('coverage_test')
     run('write_guard_test')
+    run('concurrency_test')
+    run('stock_policy_test')
     for version in range(8, 16):
         run(f'v1{version}_test')
     # Les modes tarifaires de cette base jetable sont modifiés en fin de parcours.
