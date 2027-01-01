@@ -1,8 +1,8 @@
-# Audit fonctionnel du serveur MCP Dolibarr
+# Audit historique du serveur MCP Dolibarr 1.2
 
-> Cet audit décrit la version 1.2. Pour les évolutions jusqu’à la 1.5, consulter le [rapprochement avec l’API 24.0.4](API-24.md) et le [catalogue actuel](CATALOGUE.md). Les limites indiquées ci-dessous sont celles de la version auditée.
+> Les 50 cas métier, les 85 outils et les limites décrites ici concernent la version 1.2. Pour la version installée, consulter le [catalogue livré](CATALOGUE.md), les [opérations avancées avec Dolibarr 24](API-24.md) et les [réglages des autorisations](QUALITE.md#profils).
 
-Audit du 31 décembre 2026 sur la branche principale après la fusion de la PR 3, commit `70f44c1`. Le périmètre de développement retenu pour la version 1.2 est celui des [50 demandes métier](50-USE-CASES.md) et du catalogue historique [03-tools](03-tools.md). Les références REST regroupent davantage de fonctions et restent une source d'idées.
+Audit du 31 décembre 2026 sur la branche principale après la fusion de la PR 3, commit `70f44c1`. Le périmètre de développement retenu pour la version 1.2 est celui des [50 demandes métier](https://github.com/guiltekmdion/Serveur-MCP-Dolibarr/blob/main/docs/50-USE-CASES.md) et du catalogue historique [03-tools](https://github.com/guiltekmdion/Serveur-MCP-Dolibarr/blob/main/docs/03-tools.md). Les références REST regroupent davantage de fonctions et restent une source d'idées.
 
 ## Comment fonctionne le serveur
 
@@ -31,7 +31,7 @@ Le [transport HTTP](https://modelcontextprotocol.io/specification/2026-07-28/bas
 
 ## Couverture des 50 demandes
 
-Les numéros renvoient à [50-USE-CASES.md](50-USE-CASES.md). Les outils disponibles et leurs paramètres sont dans le [catalogue](CATALOGUE.md).
+Les numéros suivent la liste des demandes métier citée en introduction. Le tableau indique ce que la version 1.2 permettait de faire.
 
 | Cas | Parcours | Conditions ou limites |
 |---|---|---|
@@ -59,9 +59,9 @@ Autres parcours livrés : contrats de service en brouillon, expédition complèt
 
 ## Vérifications et risques résiduels
 
-- Dolibarr 24.0.4, PHP 8.4.29 et MariaDB 11.8.9 sur une installation locale jetable. Vérification des deux générations de MCP, de PHPStan niveau 9, des opérations et des refus. Le [test reproductible](../dev/integration.py) couvre un sous-ensemble. Les données supplémentaires de recette ne sont pas livrées.
+- Dolibarr 24.0.4, PHP 8.4.29 et MariaDB 11.8.9 sur une installation locale jetable. Vérification des deux générations de MCP, de PHPStan niveau 9, des opérations et des refus. Le [test d’intégration du dépôt](https://github.com/guiltekmdion/Serveur-MCP-Dolibarr/blob/main/dev/integration.py) a évolué depuis cette recette. Les données supplémentaires de recette ne sont pas livrées.
 - Essais complémentaires sur données fictives avec un commercial limité, des utilisateurs inactifs ou sans droit MCP, des jetons expirés et des IP refusées. Contrôle du mode lecture seule. La gestion MultiCompany réelle et les modules tiers du client restent à qualifier.
 - Pour la conversion complète, le statut signé a été préparé en base de test. Le devis de 360 € TTC a conservé le même total en commande puis facture. La simulation d’un règlement de 120 € a clôturé une facture et le second appel a été refusé.
-- Le test de relance utilisait une capture locale à la place du transport de courrier. Aucune livraison externe n’a été testée. Les confirmations portent sur des valeurs saisies par le client MCP. Elles ne prouvent pas qu’un humain a donné son accord. Configurer les confirmations côté client.
+- Le test de relance utilisait une capture locale à la place du transport de courrier. Aucune livraison externe n’a été testée. En version 1.2, les confirmations reposaient sur les valeurs saisies par le client MCP. Pour les opérations sensibles, la version 2.2 a ajouté un [accord dans la session Dolibarr](QUALITE.md#accord).
 - Les appels à Dolibarr déclenchent les automatisations métier locales. Examiner notamment les notifications et les mouvements automatiques avant d’ouvrir les écritures. En cas de coupure pendant une création, relire la pièce avant de réessayer.
-- Restent hors de cette version les opérations avancées de la référence REST, notamment les tarifs complexes, les livraisons partielles ou par lots, l’approbation des achats, les paiements partiels, la signature, les fichiers binaires et la comptabilité complète. Les versions antérieures à Dolibarr 24 et le démarrage Docker n’ont pas été validés dans cette recette.
+- La version 1.2 ne couvrait pas encore les opérations avancées de la référence REST, notamment les tarifs complexes, les livraisons partielles ou par lots, l’approbation des achats, les paiements partiels, la signature, les fichiers binaires et la comptabilité complète. Les versions antérieures à Dolibarr 24 et le démarrage Docker n’ont pas été validés dans cette recette.

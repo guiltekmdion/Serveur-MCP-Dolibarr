@@ -9,7 +9,7 @@ if [[ ! -f vendor/autoload.php || ! -f "$htdocs/societe/class/societe.class.php"
 fi
 find admin core demo dev lib mcp oauth -name '*.php' -print0 | xargs -0 -n1 php -l >/dev/null
 python3 -m compileall -q dev
-bash -n dev/package.sh
+bash dev/package.sh --check-docs "${TMPDIR:-/tmp}"
 php dev/catalog_test.php "$htdocs"
 php dev/write_guard_test.php
 php dev/limits_test.php "$htdocs"

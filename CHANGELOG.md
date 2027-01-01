@@ -1,0 +1,49 @@
+# Serveur MCP pour Dolibarr · notes de migration
+
+Avant de déployer, sauvegardez le code, la base et les données de l’instance. Suspendez les automatisations. Lisez toutes les sections depuis votre version. Après mise à jour, vérifiez l’entité et les profils avec `server_info`, puis actualisez les catalogues des clients. [Reprendre les contrôles en lecture seule](docs/DEMARRAGE.md).
+
+## 2.4.0 · Démarrage
+
+Ouvrez **Démarrage** dans la configuration du module pour vérifier les prérequis. Consultez le [guide du premier accès](docs/DEMARRAGE.md) et les [exemples par client](docs/CLIENTS.md). Le [mode compact](README.md#mode-compact) reste optionnel.
+
+## 2.3.0 · Journal
+
+Le [journal local](docs/DEMARRAGE.md#journal) est actif par entité. Vérifiez le stockage hors accès web et la durée de conservation dans **Journal**. La valeur initiale est de sept jours, sous réserve de la rotation des fichiers.
+
+## 2.2.0 · Accords et plafonds
+
+**Adaptation des automatisations requise** pour les opérations marquées **Accord web**. Le client doit présenter la demande, s’arrêter en cas de refus et ne reprendre qu’après décision humaine. Prévoyez un accès web au même compte. Configurez si nécessaire les deux plafonds en devise société. Les champs vides laissent les plafonds désactivés. [Parcours et opérations couvertes](docs/DEMARRAGE.md#plafonds-par-opération).
+
+## 2.1.0 · Autorisations
+
+Une entité sans profil explicite passe en **Observateur**, même si les écritures étaient ouvertes auparavant. Choisissez un [profil](docs/QUALITE.md#profils) avant de réactiver les automatisations. Contrôlez les restrictions par utilisateur, application OAuth et clés API ainsi que les permissions natives.
+
+## 2.0.0 · Contrôles de vente
+
+Les choix du mode compact et les paramètres OAuth sont conservés. Les clients qui valident une facture issue d’une expédition doivent gérer la confirmation distincte de l’écart TTC final. Un appel de vente avec un type ou une décision hors liste est refusé dès la validation du schéma.
+
+## 1.16 à 1.19 · Fiabilité
+
+Depuis la 1.17, `thirdparty_delete` demande aussi `confirm_name`. Actualisez les schémas côté client. Pour protéger les écritures contre une répétition, transmettez une clé unique par intention. [Reprise après coupure](docs/QUALITE.md#reprise) · [Recherche, schémas, expéditions et contrôles](docs/QUALITE.md).
+
+## 1.8 à 1.15 · Opérations métier
+
+Les nouvelles opérations suivent les domaines déjà activés et les droits des comptes. Avant la reconnexion, réexaminez les autorisations, en particulier les fusions, règlements et approbations. Pour les congés, vérifiez que l’extension PHP `calendar` est disponible. Les recettes d’écriture nécessitent une base jetable.
+
+[1.15 Congés, frais et adhésions](docs/V115.md) · [1.14 Référentiels et documents](docs/V114.md) · [1.13 Produits et stocks](docs/V113.md) · [1.12 Projets, tickets et interventions](docs/V112.md) · [1.11 Suivi commercial](docs/V111.md) · [1.10 Contrats et règlements](docs/V110.md) · [1.9 Achats](docs/V19.md) · [1.8 Correction de vente](docs/V18.md).
+
+## 1.7 · Mode compact
+
+Le mode standard reste activé par défaut. La nouvelle option est propre à chaque entité. La mise à jour conserve les domaines sélectionnés et les autorisations OAuth. Le réglage se trouve dans l’onglet **Réglages** et ne nécessite aucune nouvelle table. [Recette du socle 1.7](docs/RECETTE-1.7.md).
+
+## 1.6 · OAuth et Dolibarr 24
+
+Les intégrations par clé restent utilisables. OAuth est désactivé par défaut. Les dix domaines restent sélectionnés en l’absence de configuration. L’accès aux outils déjà configurés peut se réduire si les droits nécessaires manquent. Sur une installation neuve, le point d’accès est désactivé et la lecture seule est activée. La version minimale déclarée passe de Dolibarr 19 à 24 afin de correspondre aux fonctions métier utilisées.
+
+## 1.5 · Décisions et sous-totaux
+
+Sur une entité ouverte en écriture, vérifiez aussi les droits de modification des devis et d’approbation fournisseur. Les utilisateurs autorisés à approuver peuvent désormais refuser une commande en attente. Sur chaque type de pièce client concerné, activez les titres et les sous-totaux dans le module natif Sous-totaux de Dolibarr 24. Ces options ne sont jamais activées automatiquement par le MCP.
+
+## 1.4 · Expéditions et factures
+
+Les noms de la 1.3 sont conservés. Une entité déjà ouverte en écriture peut désormais autoriser la validation d’expéditions et la création de factures depuis ces expéditions. Vérifiez les droits, les règles de déstockage et les automatisations. La lecture seule reste le réglage par défaut. Les relances, le téléchargement et le dépôt de PDF restent désactivés séparément par défaut.

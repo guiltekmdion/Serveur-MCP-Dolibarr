@@ -7,7 +7,7 @@ if (!defined('CSRFCHECK_WITH_TOKEN')) {
 }
 require is_file(__DIR__.'/../../main.inc.php') ? __DIR__.'/../../main.inc.php' : __DIR__.'/../../../main.inc.php';
 global $user, $langs, $db, $conf;
-if (empty($user->admin) || !isModEnabled('mcpserver')) {
+if (empty($user->admin) || !empty($user->socid) || !isModEnabled('mcpserver')) {
     accessforbidden();
 }
 require_once DOL_DOCUMENT_ROOT.'/core/lib/admin.lib.php';
