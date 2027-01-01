@@ -127,13 +127,13 @@ final class HelpTools
         'expedition' => [
             'Préparer et valider une expédition partielle',
             'expedition expeditions expedier livrer livraison livraisons colis reliquat expedie transporter|partielle partielles partiellement',
-            ['shipment_list', 'shipment_get', 'order_get', 'stock_list', 'shipment_create', 'shipment_validate'],
+            ['shipment_list', 'shipment_get', 'order_get', 'stock_list', 'shipment_create', 'shipment_validate', 'shipment_close'],
             [
                 'Sur la commande validée, consultez les expéditions déjà créées, y compris les brouillons, puis choisissez Créer expédition.',
                 'Choisissez l’entrepôt et les lots. Pour livrer 3 articles sur 10, indiquez 3 sur la ligne visée et écartez les autres lignes.',
                 'Relisez la référence, les quantités et les lots du brouillon avant de valider. Vérifiez ensuite le stock et le reliquat de la commande.',
             ],
-            'Avec le MCP, omettre les lignes prépare tout le reliquat hors services. La validation peut déclencher une sortie de stock.',
+            'Avec le MCP, omettre les lignes prépare tout le reliquat hors services. Après livraison réelle, la clôture peut sortir le stock et solder la commande. Vérifiez le paramétrage avant toute validation ou clôture.',
         ],
         'facturation-expedition' => [
             'Facturer uniquement les quantités expédiées',
@@ -193,12 +193,12 @@ final class HelpTools
         'frais' => [
             'Compléter une note de frais',
             'frais note notes depense depenses deplacement justificatif remboursement kilometrique repas',
-            ['expense_report_list', 'expense_report_get', 'expense_type_list', 'expense_report_create', 'expense_report_add_line'],
+            ['expense_report_list', 'expense_report_get', 'expense_type_list', 'expense_report_create', 'expense_report_add_line', 'expense_report_update_line', 'expense_report_status'],
             [
                 'Dans Notes de frais, ouvrez votre brouillon ou créez une note couvrant les dates des dépenses.',
                 'Ajoutez chaque dépense avec sa date, sa catégorie, son montant TTC et son taux de TVA. Joignez les justificatifs dans Dolibarr, puis soumettez la note.',
             ],
-            'Le MCP prépare vos propres brouillons. La soumission et l’approbation se font dans Dolibarr.',
+            'Relisez le TTC avant de soumettre. Seul un approbateur distinct peut décider. Son filtre to_approve affiche les notes en attente qui lui sont affectées.',
         ],
         'projet' => [
             'Ouvrir un projet et saisir du temps',
@@ -273,17 +273,17 @@ final class HelpTools
         'conges' => [
             'Suivre une demande de congé',
             'conge conges absence absences vacances',
-            ['holiday_list'],
+            ['holiday_list', 'holiday_type_list', 'holiday_get', 'holiday_create', 'holiday_status'],
             [
                 'Dans Congés, ouvrez vos demandes et filtrez sur les dates recherchées.',
                 'Ouvrez la demande pour contrôler les demi-journées et la décision du responsable.',
             ],
-            'Une demande en attente reste à approuver.',
+            'Vérifiez les jours ouvrés avant de soumettre. L’approbateur désigné utilise le filtre to_approve et motive tout refus.',
         ],
         'adherents' => [
             'Vérifier la validité d’une adhésion',
             'adherent adherents membre membres adhesion',
-            ['member_list', 'member_get', 'subscription_list'],
+            ['member_list', 'member_get', 'member_type_list', 'member_create', 'member_status', 'subscription_list'],
             [
                 'Dans Adhérents, recherchez la personne par son nom ou sa référence.',
                 'Comparez son statut et sa date de fin de validité avec la dernière période couverte.',
@@ -293,11 +293,11 @@ final class HelpTools
         'cotisations' => [
             'Contrôler une cotisation',
             'cotisation cotisations',
-            ['subscription_list'],
+            ['subscription_list', 'subscription_get', 'subscription_create'],
             [
                 'Depuis la fiche de l’adhérent, ouvrez les cotisations et vérifiez la période couverte par le dernier versement.',
             ],
-            'Vérifiez les dates avant d’enregistrer un renouvellement.',
+            'Vérifiez les dates avant le renouvellement. L’enregistrement de la cotisation seul ne crée aucun encaissement bancaire.',
         ],
         'categories' => [
             'Retrouver une catégorie',

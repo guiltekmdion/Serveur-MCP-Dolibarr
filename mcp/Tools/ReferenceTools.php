@@ -31,11 +31,15 @@ final class ReferenceTools
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'member_list', description: 'Rechercher des adhérents par référence, nom ou société. Statut 1 validé, 0 résilié, -1 brouillon, -2 exclu.')]
-    public function members(?string $query = null, ?int $status = null, int $limit = 25, int $offset = 0): array
+    #[McpTool(name: 'member_list', description: 'Rechercher des adhérents par référence, nom, société ou courriel exact (email). Statut 1 validé, 0 résilié, -1 brouillon, -2 exclu.')]
+    public function members(?string $query = null, ?int $status = null, int $limit = 25, int $offset = 0, ?string $email = null): array
     {
+        global $db;
         $sql = 'SELECT m.rowid AS id, m.ref, m.firstname, m.lastname, m.societe AS company,'
             .' m.statut AS status, m.datefin AS valid_until'.$this->memberScope();
+        if ($email !== null) {
+            $sql .= " AND LOWER(m.email) = LOWER('".$db->escape(Access::email($email))."')";
+        }
         if ($status !== null) {
             $sql .= ' AND m.statut = '.$status;
         }
@@ -60,6 +64,16 @@ final class ReferenceTools
         return $member;
     }
 
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'subscription_get', description: 'Lire une cotisation par identifiant, avec son adhérent, la période incluse et son montant.')]
+    public function subscription(int $id): array
+    {
+        Access::check('adherent', 'cotisation', 'lire');
+        return Access::one('SELECT s.rowid AS id, s.fk_adherent AS member_id, s.fk_type AS member_type_id,'
+            .' s.dateadh AS starts_at, s.datef AS ends_at, s.subscription AS amount FROM '.MAIN_DB_PREFIX.'subscription s'
+            .' WHERE s.rowid = '.Access::id($id).' AND EXISTS (SELECT 1'.$this->memberScope().' AND m.rowid = s.fk_adherent)');
+    }
+
     /** @return array{count:int,rows:list<array<string,mixed>>} */
     #[McpTool(name: 'subscription_list', description: 'Consulter les cotisations d’un adhérent par date de début décroissante.')]
     public function subscriptions(int $member_id, int $limit = 25, int $offset = 0): array
@@ -73,14 +87,12 @@ final class ReferenceTools
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'holiday_list', description: 'Mes demandes de congés uniquement, sur une période inclusive AAAA-MM-JJ.')]
-    public function holidays(?string $from = null, ?string $to = null, int $limit = 25, int $offset = 0): array
+    #[McpTool(name: 'holiday_list', description: 'Mes demandes de congés ou celles en attente de ma décision avec to_approve=true. Période inclusive AAAA-MM-JJ. Utiliser holiday_get pour le décompte actualisé.')]
+    public function holidays(?string $from = null, ?string $to = null, int $limit = 25, int $offset = 0, bool $to_approve = false): array
     {
-        global $user;
-        Access::check('holiday', $user->hasRight('holiday', 'read') ? 'read' : 'readall');
         $sql = 'SELECT h.rowid AS id, h.ref, h.date_debut AS start_date, h.date_fin AS end_date, h.halfday,'
-            .' h.nb_open_day AS days, h.statut AS status FROM '.MAIN_DB_PREFIX.'holiday h'
-            .' WHERE h.entity IN ('.getEntity('holiday').') AND h.fk_user = '.Access::id((int) $user->id);
+            .' h.fk_user AS user_id, h.fk_validator AS approver_id, h.fk_type AS type_id, h.nb_open_day AS days, h.statut AS status FROM '.MAIN_DB_PREFIX.'holiday h'
+            .' WHERE h.entity IN ('.getEntity('holiday').')'.PeopleTools::scope(true, $to_approve);
         if ($from !== null && $to !== null && $from > $to) {
             throw new ToolCallException('Période inversée.');
         }

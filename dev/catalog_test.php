@@ -36,6 +36,7 @@ final class User
 $user = new User();
 $conf = (object) ['entity' => 1];
 $settings = ['PROJECT_USE_OPPORTUNITIES' => '1', 'MCPSERVER_READONLY' => '0', 'MCPSERVER_ALLOW_EMAIL' => '1',
+    'ADHERENT_LOGIN_NOT_REQUIRED' => '1',
     'BARCODE_USE_ON_PRODUCT' => '1', 'PRODUIT_CUSTOMER_PRICES' => '1', 'PRODUIT_SOUSPRODUITS' => '1',
     'MCPSERVER_ALLOW_UPLOAD' => '1', 'MCPSERVER_ALLOW_DOWNLOAD' => '1',
     'SUBTOTAL_TITLE_PROPAL' => '1', 'SUBTOTAL_PROPAL' => '1'];
@@ -142,6 +143,8 @@ verify(ToolRegistry::available('shipment_billing_preview') && !ToolRegistry::ava
 $settings['MCPSERVER_DOMAINS'] = 'crm,sales,inventory,shipping';
 verify(ToolRegistry::available('shipment_validate') && ToolRegistry::available('invoice_from_shipment'), 'Domaines combinés incorrects');
 $settings['MAIN_USE_ADVANCED_PERMS'] = '1';
+$user->denied = ['commande.order_advance.close'];
+verify(!ToolRegistry::available('shipment_close') && ToolRegistry::available('shipment_validate'), 'Clôture de commande non autorisée');
 $user->denied = ['propal.propal_advance.validate', 'commande.order_advance.validate', 'facture.invoice_advance.validate'];
 verify(!ToolRegistry::available('sales_validate') && ToolRegistry::available('order_create'), 'Validation avancée ignorée');
 $user->denied = [];

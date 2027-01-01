@@ -135,9 +135,9 @@ def main():
                   inventory_test, documents_test, subtotals_test]:
         integration.token = uuid.uuid4().hex[:10]
         suite.main()
-    assert set(tested) <= set(catalog) and len(tested) == 103, sorted(set(tested) - set(catalog))
+    assert set(tested) <= set(catalog) and len(set(tested) - {'shipment_close'}) == 103 and 'shipment_close' in tested, sorted(set(tested) - set(catalog))
     mode = "compact" if args.compact else "standard"
-    print(f"Mode {mode} — {len(tested)} outils du socle 1.7 exercés, {sum(tested.values())} succès et {sum(rejected.values())} refus attendus.")
+    print(f"Mode {mode} — {len(tested)} opérations exercées avec la clôture des expéditions, {sum(tested.values())} succès et {sum(rejected.values())} refus attendus.")
     if args.report:
         encoded = json.dumps(catalog, sort_keys=True, separators=(",", ":")).encode()
         print(json.dumps({"mode": mode, "catalog_sha256": hashlib.sha256(encoded).hexdigest(),

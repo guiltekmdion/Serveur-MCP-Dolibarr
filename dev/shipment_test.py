@@ -40,6 +40,16 @@ def main():
     call("shipment_validate", id=shipment, expected_ref=after["ref"], reject=True)
     expected = 2 if result["stock_on_validation"] else 6
     assert float(call("stock_list", **stock)["rows"][0]["quantity"]) == expected
+    close = dict(id=shipment, expected_ref=after["ref"], expected_order_ref=call("order_get", id=order)["ref"], confirm_delivery=True)
+    for invalid in [dict(confirm_delivery=False), dict(expected_order_ref="inconnue"), dict(expected_ref=before["ref"])]:
+        call("shipment_close", **(close | invalid), reject=True)
+    closed = call("shipment_close", **close)
+    assert closed["status"] == 2 and int(call("shipment_get", id=shipment)["status"]) == 2
+    assert closed["stock_on_close"] == before["stock_on_close"]
+    assert call("order_get", id=order)["status"] == 3
+    call("shipment_close", **close, reject=True)
+    assert float(call("stock_list", **stock)["rows"][0]["quantity"]) == (2 if closed["stock_on_close"] else expected)
+    print("Clôture du bon, commande livrée et refus de double clôture vérifiés.")
     print("Référence, statut de la commande, stock et refus de double validation vérifiés.")
 
 

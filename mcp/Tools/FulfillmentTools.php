@@ -118,7 +118,7 @@ final class FulfillmentTools
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'shipment_get', description: 'Consulter une expédition, ses lignes, les factures liées accessibles et la règle de déstockage à la validation. Avec with_batches, inclure les lots, paginés séparément avec batch_offset.')]
+    #[McpTool(name: 'shipment_get', description: 'Consulter une expédition, ses lignes, les factures liées accessibles et les règles de déstockage à la validation et à la clôture. Avec with_batches, inclure les lots, paginés séparément avec batch_offset.')]
     public function shipment(int $id, int $limit = 25, int $offset = 0, bool $with_batches = false, int $batch_offset = 0): array
     {
         $sql = $this->query('expedition', 'd.fk_statut AS status, d.date_expedition, d.date_delivery, d.tracking_number');
@@ -132,6 +132,7 @@ final class FulfillmentTools
                 .' WHERE e.rowid = '.$id.' AND f.fk_soc = e.fk_soc AND f.entity = e.entity'
                 .' AND f.entity IN ('.getEntity('facture').') ORDER BY f.rowid', 100);
         }
+        $data['stock_on_close'] = isModEnabled('stock') && getDolGlobalString('STOCK_CALCULATE_ON_SHIPMENT_CLOSE');
         $data['stock_on_validation'] = isModEnabled('stock') && getDolGlobalString('STOCK_CALCULATE_ON_SHIPMENT');
         $data['lines'] = Access::rows('SELECT rowid AS id, fk_product AS product_id, fk_entrepot AS warehouse_id,'
             .' element_type, fk_elementdet AS source_line_id, qty, description FROM '.MAIN_DB_PREFIX
@@ -440,9 +441,36 @@ final class FulfillmentTools
     #[McpTool(name: 'shipment_validate', description: 'Valider définitivement un brouillon d’expédition après accord explicite. Confirmer la référence exacte de shipment_get. Dolibarr peut déduire le stock à la validation. Aucun envoi de courriel demandé.')]
     public function validateShipment(int $id, string $expected_ref): array
     {
+        return $this->transitionShipment($id, $expected_ref, null);
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'shipment_close', description: 'Clôturer un bon validé après confirmation de la livraison réelle et des références du bon et de la commande. Peut sortir le stock et clôturer la commande si la livraison est complète. Refus si facturation automatique.')]
+    public function closeShipment(int $id, string $expected_ref, string $expected_order_ref, bool $confirm_delivery): array
+    {
+        if (!$confirm_delivery || trim($expected_order_ref) === '') {
+            throw new ToolCallException('Confirmer la livraison et la commande liée.');
+        }
+        return $this->transitionShipment($id, $expected_ref, $expected_order_ref);
+    }
+
+    /** @return array<string,mixed> */
+    private function transitionShipment(int $id, string $expected_ref, ?string $orderRef): array
+    {
+        $close = $orderRef !== null;
+        require_once DOL_DOCUMENT_ROOT.'/expedition/class/expedition.class.php';
+        $status = $close ? \Expedition::STATUS_VALIDATED : \Expedition::STATUS_DRAFT;
         global $db;
         Access::check('expedition', 'lire');
-        if (getDolGlobalString('MAIN_USE_ADVANCED_PERMS')) {
+        if ($close) {
+            Access::check('expedition', 'creer');
+            // setClosed() peut clôturer la commande sans contrôler ce droit en interne.
+            if (getDolGlobalString('MAIN_USE_ADVANCED_PERMS')) {
+                Access::check('commande', 'order_advance', 'close');
+            } else {
+                Access::check('commande', 'creer');
+            }
+        } elseif (getDolGlobalString('MAIN_USE_ADVANCED_PERMS')) {
             Access::check('expedition', 'shipping_advance', 'validate');
         } else {
             Access::check('expedition', 'creer');
@@ -451,40 +479,41 @@ final class FulfillmentTools
         Access::check('societe', 'lire');
         Access::check('stock', 'lire');
         Access::check('product', 'lire');
-        if (isModEnabled('workflow') && getDolGlobalString('WORKFLOW_ORDER_CLASSIFY_SHIPPED_SHIPPING')
+        if (isModEnabled('workflow') && ($close || getDolGlobalString('WORKFLOW_ORDER_CLASSIFY_SHIPPED_SHIPPING'))
             && getDolGlobalString('WORKFLOW_ORDER_AUTOCREATE_INVOICE')) {
-            throw new ToolCallException('Cette validation peut automatiquement facturer la commande. Vérifier le workflow dans Dolibarr.');
+            throw new ToolCallException('Cette opération peut automatiquement facturer la commande. Vérifier le workflow dans Dolibarr.');
         }
-        $deduct = isModEnabled('stock') && (bool) getDolGlobalString('STOCK_CALCULATE_ON_SHIPMENT');
+        $deduct = isModEnabled('stock') && (bool) getDolGlobalString($close ? 'STOCK_CALCULATE_ON_SHIPMENT_CLOSE' : 'STOCK_CALCULATE_ON_SHIPMENT');
         if ($deduct) {
             Access::check('stock', 'mouvement', 'creer');
-            if (getDolGlobalString('STOCK_CALCULATE_ON_SHIPMENT_CLOSE') || getDolGlobalString('STOCK_CALCULATE_ON_BILL')
+            if (getDolGlobalString($close ? 'STOCK_CALCULATE_ON_SHIPMENT' : 'STOCK_CALCULATE_ON_SHIPMENT_CLOSE') || getDolGlobalString('STOCK_CALCULATE_ON_BILL')
                 || getDolGlobalString('STOCK_CALCULATE_ON_VALIDATE_ORDER')) {
                 throw new ToolCallException('Vérifier les règles de déstockage concurrentes dans Dolibarr.');
             }
         }
         require_once DOL_DOCUMENT_ROOT.'/commande/class/commande.class.php';
-        require_once DOL_DOCUMENT_ROOT.'/expedition/class/expedition.class.php';
         $shipment = new \Expedition($db);
-        Access::transaction(function () use ($id, $expected_ref, $shipment, $deduct): int {
+        Access::transaction(function () use ($id, $expected_ref, $shipment, $deduct, $status, $close, $orderRef): int {
             global $conf, $user;
-            $rows = $this->lockedRows('SELECT c.rowid AS order_id, e.fk_soc, e.ref FROM '.MAIN_DB_PREFIX.'expedition e'
+            $rows = $this->lockedRows('SELECT c.rowid AS order_id, c.ref AS order_ref, e.fk_soc, e.ref FROM '.MAIN_DB_PREFIX.'expedition e'
                 .' JOIN '.MAIN_DB_PREFIX."element_element el ON el.fk_target = e.rowid AND el.targettype = 'shipping' AND el.sourcetype = 'commande'"
                 .' JOIN '.MAIN_DB_PREFIX.'commande c ON c.rowid = el.fk_source AND c.fk_soc = e.fk_soc AND c.entity = e.entity'
-                .' WHERE e.rowid = '.Access::id($id).' AND e.entity = '.((int) $conf->entity).' AND e.fk_statut = 0'
+                .' WHERE e.rowid = '.Access::id($id).' AND e.entity = '.((int) $conf->entity).' AND e.fk_statut = '.$status
                 .' AND c.fk_statut IN (1,2)'.Access::scope('e.fk_soc'));
-            if (count($rows) !== 1 || $expected_ref === '' || $rows[0]->ref !== $expected_ref) {
-                throw new ToolCallException('Vérifier la référence du brouillon et la commande en cours.');
+            if (count($rows) !== 1 || $expected_ref === '' || $rows[0]->ref !== $expected_ref || ($close && $rows[0]->order_ref !== $orderRef)) {
+                throw new ToolCallException('Vérifier le statut, la référence du bon et la commande en cours.');
             }
             Access::party((int) $rows[0]->fk_soc);
             $orderId = Access::id((int) $rows[0]->order_id);
-            $this->checkShipment($id, $orderId, $deduct || getDolGlobalString('STOCK_MUST_BE_ENOUGH_FOR_SHIPMENT'));
-            if ($shipment->fetch($id) <= 0 || (int) $shipment->status !== \Expedition::STATUS_DRAFT
+            if (!$close || $deduct) {
+                $this->checkShipment($id, $orderId, $deduct || getDolGlobalString('STOCK_MUST_BE_ENOUGH_FOR_SHIPMENT'));
+            }
+            if ($shipment->fetch($id) <= 0 || (int) $shipment->status !== $status
                 || $shipment->origin !== 'commande' || (int) $shipment->origin_id !== $orderId || $shipment->ref !== $expected_ref) {
                 throw new ToolCallException('Expédition ou commande modifiée.');
             }
-            return $shipment->valid($user);
+            return $close ? $shipment->setClosed() : $shipment->valid($user);
         });
-        return ['id' => $id, 'ref' => $shipment->ref, 'status' => (int) $shipment->status, 'stock_on_validation' => $deduct];
+        return ['id' => $id, 'ref' => $shipment->ref, 'status' => (int) $shipment->status, ($close ? 'stock_on_close' : 'stock_on_validation') => $deduct];
     }
 }

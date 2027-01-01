@@ -1,6 +1,6 @@
-# Catalogue MCP 1.14.0
+# Catalogue MCP 1.15.0
 
-Schémas extraits de `tools/list` en mode standard via le SDK avec les modules, domaines, options et droits simulés de dev/catalog_test.php. Le maximum est de 186 outils, dont 89 lectures et 97 écritures. Le catalogue réel dépend des modules, des droits, des [domaines choisis](../README.md#réduire-le-catalogue), des réglages de chaque entité et de la portée de l’[autorisation OAuth](OAUTH.md).
+Schémas extraits de `tools/list` en mode standard via le SDK avec les modules, domaines, options et droits simulés de dev/catalog_test.php. Le maximum est de 198 outils, dont 93 lectures et 105 écritures. Le catalogue réel dépend des modules, des droits, des [domaines choisis](../README.md#réduire-le-catalogue), des réglages de chaque entité et de la portée de l’[autorisation OAuth](OAUTH.md).
 
 En [mode compact](../README.md#mode-compact), utiliser ces noms comme valeur de `name` dans `dolibarr_describe`, puis dans `dolibarr_read` ou `dolibarr_write` selon le champ `annotations.readOnlyHint`. Les schémas sont identiques dans les deux modes. Pour le détail des vérifications, consulter [la recette 1.7](RECETTE-1.7.md).
 
@@ -109,7 +109,7 @@ Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les 
 | `warehouse_list` | Lecture | `limit`, `offset` | Lister les entrepôts et leur statut. |
 | `warehouse_update` | Écriture | **`id`**, **`expected_ref`**, `description`, `address`, `zip`, `town` | Modifier la description ou l’adresse d’un entrepôt après confirmation de sa référence. |
 
-## Contrats et expéditions (13)
+## Contrats et expéditions (14)
 
 | Outil | Accès | Paramètres | Effet |
 |---|---|---|---|
@@ -122,12 +122,13 @@ Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les 
 | `contract_service` | Écriture | **`id`**, **`line_id`**, **`expected_ref`**, **`action`**, **`date`**, `comment` | Après accord, activer (activate) une ligne initiale ou arrêter (stop) une ligne active de contrat validé. Date effective AAAA-MM-JJ, fin prévue conservée. |
 | `contract_validate` | Écriture | **`id`**, **`expected_ref`**, **`expected_total_ttc`** | Après accord sur la référence et le TTC de toutes les lignes, valider le contrat brouillon, sans activer les services. Le tiers peut devenir client. |
 | `shipment_billing_preview` | Lecture | **`shipment_id`** | Vérifier la facturation des seuls produits du bon de livraison validé ou clôturé. Lire les quantités, prix, totaux et avertissements. Aucun brouillon créé. |
+| `shipment_close` | Écriture | **`id`**, **`expected_ref`**, **`expected_order_ref`**, **`confirm_delivery`** | Clôturer un bon validé après confirmation de la livraison réelle et des références du bon et de la commande. Peut sortir le stock et clôturer la commande si la livraison est complète. Refus si facturation automatique. |
 | `shipment_create` | Écriture | **`order_id`**, **`warehouse_id`**, `delivery_date`, `lines` | Créer un brouillon d’expédition sur un entrepôt. Sans lines, prendre tout le reliquat hors services. Pour une sélection partielle, utiliser les line_id de order_get et les batch_id de stock_list (by_batch) pour les produits suivis. |
-| `shipment_get` | Lecture | **`id`**, `limit`, `offset`, `with_batches`, `batch_offset` | Consulter une expédition, ses lignes, les factures liées accessibles et la règle de déstockage à la validation. Avec with_batches, inclure les lots, paginés séparément avec batch_offset. |
+| `shipment_get` | Lecture | **`id`**, `limit`, `offset`, `with_batches`, `batch_offset` | Consulter une expédition, ses lignes, les factures liées accessibles et les règles de déstockage à la validation et à la clôture. Avec with_batches, inclure les lots, paginés séparément avec batch_offset. |
 | `shipment_list` | Lecture | `thirdparty_id`, `limit`, `offset`, `order_id` | Lister les expéditions par tiers ou commande, dates et numéros de suivi inclus. |
 | `shipment_validate` | Écriture | **`id`**, **`expected_ref`** | Valider définitivement un brouillon d’expédition après accord explicite. Confirmer la référence exacte de shipment_get. Dolibarr peut déduire le stock à la validation. Aucun envoi de courriel demandé. |
 
-## Achats, trésorerie et frais (33)
+## Achats, trésorerie et frais (35)
 
 | Outil | Accès | Paramètres | Effet |
 |---|---|---|---|
@@ -136,8 +137,10 @@ Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les 
 | `bank_entry_list` | Lecture | **`account_id`**, `from`, `to`, `limit`, `offset` | Lire les mouvements comptables d’un compte ouvert par date d’opération, référence et montant. Aucun appel à la banque. |
 | `expense_report_add_line` | Écriture | **`id`**, **`date`**, **`type_id`**, **`description`**, **`amount_ttc`**, **`vat_rate`** | Ajouter une dépense TTC à ma note de frais brouillon. Date AAAA-MM-JJ dans la période de la note, type_id issu de expense_type_list et TVA en pourcentage. |
 | `expense_report_create` | Écriture | **`date`**, **`type_id`**, **`description`**, **`amount_ttc`**, **`vat_rate`**, `end_date` | Créer ma note de frais brouillon avec une première dépense TTC au jour de début, en option une date de fin incluse end_date. Dates AAAA-MM-JJ, type_id issu de expense_type_list, TVA en pourcentage. |
-| `expense_report_get` | Lecture | **`id`**, `limit`, `offset` | Lire une de mes notes de frais et ses lignes. La pagination ne porte que sur les lignes. |
-| `expense_report_list` | Lecture | `from`, `to`, `id`, `limit`, `offset` | Lister uniquement mes notes de frais par date de début AAAA-MM-JJ ou id. Statut 0 brouillon, 2 en attente, 4 annulée, 5 approuvée, 6 payée, 99 refusée. |
+| `expense_report_get` | Lecture | **`id`**, `limit`, `offset`, `to_approve` | Lire une de mes notes de frais et ses lignes. to_approve=true pour une note en attente de ma décision. La pagination ne porte que sur les lignes. |
+| `expense_report_list` | Lecture | `from`, `to`, `id`, `limit`, `offset`, `to_approve` | Lister mes notes de frais (ou celles à approuver avec to_approve=true) par date de début AAAA-MM-JJ ou id. Statut 0 brouillon, 2 en attente, 4 annulée, 5 approuvée, 6 payée, 99 refusée. |
+| `expense_report_status` | Écriture | **`id`**, **`action`**, **`expected_ref`**, **`expected_total_ttc`**, `approver_id`, `reason` | Après accord explicite, soumettre (submit avec approver_id) ma note de frais, annuler (cancel) ma note en attente ou reprendre en brouillon une note refusée (reopen). L’approbateur désigné peut approuver (approve) ou refuser (refuse avec reason). Confirmer référence et TTC, sans paiement. |
+| `expense_report_update_line` | Écriture | **`id`**, **`line_id`**, **`expected_total_ttc`**, **`date`**, **`type_id`**, **`description`**, **`amount_ttc`**, **`vat_rate`** | Corriger une dépense simple dans mon brouillon de note de frais. Relire le TTC de la note et transmettre la ligne complète. Justificatifs, projets et barèmes kilométriques à gérer dans Dolibarr. |
 | `expense_type_list` | Lecture | `limit`, `offset` | Lister les catégories de dépenses actives pour créer une note de frais. |
 | `invoice_record_transfer` | Écriture | **`invoice_id`**, **`expected_ref`**, **`expected_balance`**, **`account_id`**, **`date`**, **`bank_reference`**, `confirm`, `amount` | Enregistrer un paiement par virement partiel ou total déjà reçu sur une facture client standard validée, en devise société. Confirmer avec l’utilisateur la facture, le solde avant règlement (expected_balance), le montant (amount, solde entier si omis), le compte, la date AAAA-MM-JJ et la référence bancaire unique avant confirm=true. Aucun virement émis. |
 | `supplier_add_line` | Écriture | **`kind`**, **`id`**, **`description`**, **`quantity`**, **`unit_price_ht`**, **`vat_rate`**, `service`, `product_id`, `price_id`, `discount_percent` | Ajouter une ligne à un brouillon fournisseur order ou invoice. Pour un article du catalogue, préciser product_id et price_id de supplier_price_list et confirmer prix HT brut, remise et TVA. Sinon, ligne libre. |
@@ -216,16 +219,25 @@ Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les 
 | `ticket_messages` | Lecture | **`id`**, `include_private`, `limit`, `offset` | Lire les réponses du ticket, hors message initial (ticket_get). Les notes privées exigent include_private=true et les droits de gestion. |
 | `ticket_priority` | Écriture | **`id`**, **`severity`** | Modifier la priorité d’un ticket avec un code actif, par exemple HIGH. |
 
-## Référentiels, adhérents et congés (7)
+## Référentiels, adhérents et congés (16)
 
 | Outil | Accès | Paramètres | Effet |
 |---|---|---|---|
 | `category_list` | Lecture | `type`, `query`, `limit`, `offset` | Lister les catégories et leur parent. Types usuels 0 produit, 1 fournisseur, 2 client, 3 adhérent. |
 | `currency_list` | Lecture | `limit`, `offset` | Lister les devises configurées et le dernier taux enregistré dans Dolibarr avec sa date de synchronisation. |
 | `dictionary_list` | Lecture | **`kind`**, `country_id`, `limit`, `offset` | Lister les identifiants actifs Dolibarr. kind = payment_terms (conditions), payment_types (modes), shipping (expéditions), vat (TVA avec country_id facultatif), countries (pays) ou units (unités). |
-| `holiday_list` | Lecture | `from`, `to`, `limit`, `offset` | Mes demandes de congés uniquement, sur une période inclusive AAAA-MM-JJ. |
+| `holiday_create` | Écriture | **`type_id`**, **`approver_id`**, **`start_date`**, **`end_date`**, `halfday`, `description` | Créer ma demande de congés brouillon. Dates incluses AAAA-MM-JJ, type_id actif, approbateur distinct. halfday vaut 0 (jours entiers), -1 (début après-midi), 1 (fin matin), 2 (les deux). |
+| `holiday_get` | Lecture | **`id`**, `to_approve` | Lire ma demande de congés avec jours ouvrés recalculés, ou une demande en attente de ma décision avec to_approve=true. Statut 1 brouillon, 2 soumis, 3 approuvé, 4 annulé, 5 refusé. |
+| `holiday_list` | Lecture | `from`, `to`, `limit`, `offset`, `to_approve` | Mes demandes de congés ou celles en attente de ma décision avec to_approve=true. Période inclusive AAAA-MM-JJ. Utiliser holiday_get pour le décompte actualisé. |
+| `holiday_status` | Écriture | **`id`**, **`action`**, **`expected_ref`**, **`expected_days`**, `reason` | Après accord explicite, soumettre (submit) mon brouillon de congés, annuler (cancel) ma demande en attente ou remettre une demande annulée en attente (reopen). L’approbateur désigné peut approuver (approve) ou refuser (refuse avec reason). Confirmer la référence et les jours relus avec holiday_get. |
+| `holiday_type_list` | Lecture | `limit`, `offset` | Consulter les types de congés actifs et mon solde par type. Un solde nul ou absent ne vaut pas autorisation. |
+| `member_create` | Écriture | **`member_type_id`**, **`email`**, `firstname`, `lastname`, `company` | Créer un adhérent brouillon sans créer d’utilisateur. Indiquer un type actif, un courriel unique et soit prénom et nom, soit société. Si Dolibarr exige des identifiants, utiliser sa fiche. |
 | `member_get` | Lecture | **`id`** | Fiche adhérent, statut et fin de validité. Dernière cotisation si le droit de lecture des cotisations est accordé. |
-| `member_list` | Lecture | `query`, `status`, `limit`, `offset` | Rechercher des adhérents par référence, nom ou société. Statut 1 validé, 0 résilié, -1 brouillon, -2 exclu. |
+| `member_list` | Lecture | `query`, `status`, `limit`, `offset`, `email` | Rechercher des adhérents par référence, nom, société ou courriel exact (email). Statut 1 validé, 0 résilié, -1 brouillon, -2 exclu. |
+| `member_status` | Écriture | **`id`**, **`expected_ref`**, **`action`** | Après accord explicite, valider un adhérent brouillon (validate) ou résilier une adhésion validée sans compte utilisateur lié (resiliate). Confirmer la référence exacte. |
+| `member_type_list` | Lecture | `limit`, `offset`, `id` | Lister les types d’adhésion actifs, nature (phy personne, mor organisme, vide les deux), durée et conditions de cotisation. |
+| `subscription_create` | Écriture | **`member_id`**, **`expected_ref`**, **`start_date`**, **`end_date`**, **`amount`** | Enregistrer la cotisation d’un adhérent validé sans mouvement bancaire ni facture. Confirmer référence, montant et période incluse AAAA-MM-JJ. Ne pas répéter l’encaissement. |
+| `subscription_get` | Lecture | **`id`** | Lire une cotisation par identifiant, avec son adhérent, la période incluse et son montant. |
 | `subscription_list` | Lecture | **`member_id`**, `limit`, `offset` | Consulter les cotisations d’un adhérent par date de début décroissante. |
 
 ## Contexte, utilisateurs, documents et relances (9)
