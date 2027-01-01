@@ -440,11 +440,13 @@ final class ToolRegistry implements ReferenceHandlerInterface
                     throw new ToolCallException('Contexte d’écriture absent ou incohérent.');
                 }
                 $params = array_diff_key($arguments, ['_request' => true, '_session' => true]);
-                $directLimit = ConfirmationRules::check($request->name, $params);
+                $plan = ConfirmationRules::check($request->name, $params);
                 WriteGuard::reserve($request->getMeta());
             }
             $status = 'error';
-            $result = Limits::withDirectLimit($directLimit ?? null, static fn () => (new ReferenceHandler())->handle($reference, $arguments));
+            $invoke = static fn () => (new ReferenceHandler())->handle($reference, $arguments);
+            $result = isset($plan['selection']) ? Selection::withApproval($plan['selection'], $invoke)
+                : Limits::withDirectLimit($plan['direct_limit'] ?? null, $invoke);
             $status = $result instanceof \Mcp\Schema\Result\CallToolResult && $result->isError ? 'error' : 'ok';
             return $result;
         } catch (ToolCallException $e) {

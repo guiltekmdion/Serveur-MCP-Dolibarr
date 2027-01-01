@@ -45,6 +45,27 @@ final class SalesTools
             .Access::scope('d.fk_soc');
     }
 
+    /** @return array<string,string>|null */
+    public function draftChoice(string $kind, int $id, bool $lock): ?array
+    {
+        global $conf;
+        $from = $this->visibility($kind).' AND d.entity = '.((int) $conf->entity).' AND d.fk_statut = 0'
+            .($kind === 'invoice' ? ' AND d.type = 0' : '');
+        $draft = Access::one('SELECT d.fk_soc, d.ref, d.total_ttc, s.nom'.$from.' AND d.rowid = '.Access::id($id), $lock);
+        if (!is_numeric($draft['fk_soc']) || !is_numeric($draft['total_ttc']) || !is_string($draft['ref']) || !is_string($draft['nom'])) {
+            throw new ToolCallException('Brouillon incomplet. Vérifier la référence, le tiers et le total.');
+        }
+        $others = $from.' AND d.fk_soc = '.((int) $draft['fk_soc']).' AND d.rowid <> '.$id;
+        if (!Access::rows('SELECT 1'.$others, 1)['count']) {
+            return null;
+        }
+        return [
+            'reason' => 'Plusieurs brouillons du même type pour ce client. Vérifier la référence avant ajout.',
+            'document_ref' => $draft['ref'], 'customer' => $draft['nom'],
+            'thirdparty_id' => (string) $draft['fk_soc'], 'total_ttc' => (string) $draft['total_ttc'],
+        ];
+    }
+
     private function period(string $field, ?string $from, ?string $to): string
     {
         $filter = '';
@@ -214,6 +235,7 @@ final class SalesTools
                 $data['lines'][] = Subtotals::presentation($line, $markers);
                 continue;
             }
+            $data['price_context'] ??= 'unit_price_ht est le prix HT de la pièce avant remise. Avec product_id = 0, aucun article du catalogue n’est lié. Même avec un article lié, le tarif catalogue actuel doit être vérifié séparément.';
             $record = [
                 'line_type' => (int) $line->product_type === 1 ? 'service' : 'product', 'rank' => (int) ($line->rang ?? 0),
                 'id' => (int) $line->id, 'product_id' => (int) $line->fk_product,
@@ -437,11 +459,10 @@ final class SalesTools
             if ($doc->fetch_thirdparty() <= 0 || !$doc->thirdparty) {
                 throw new ToolCallException('Tiers indisponible.');
             }
-            $type = (int) $service;
+            $type = Selection::line($kind, $id, $product_id, $expected_product_ref) ?? (int) $service;
             $discount = 0.0;
             if ($product_id !== null) {
                 require_once DOL_DOCUMENT_ROOT.'/product/class/product.class.php';
-                $type = Selection::product($product_id, $expected_product_ref);
                 $product = new \Product($db);
                 if ($product->fetch($product_id) <= 0) {
                     throw new ToolCallException('Produit indisponible.');
@@ -786,7 +807,7 @@ final class SalesTools
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'sales_validate', description: 'Valider un brouillon client après accord explicite sur sa référence et son TTC. Renvoie la référence définitive. Pour un devis, la validation précède la décision du client. Commande déjà expédiée : reconfirmer la facturation intégrale avec confirm_full_order. Facture de livraison : uniquement en cas d’écart TTC, faire approuver la différence signée (cumul moins commande) puis la passer dans expected_difference_ttc. Relire review et copier review.revision dans expected_revision, obligatoire en mode strict.')]
+    #[McpTool(name: 'sales_validate', description: 'Valider un brouillon client après accord explicite sur sa référence et son TTC. Pour dire si une pièce est validable, lire proposal_get, order_get ou invoice_get et vérifier review.blocking. Un outil visible ne garantit pas la validation. Renvoie la référence définitive. Pour un devis, la validation précède la décision du client. Commande déjà expédiée : reconfirmer la facturation intégrale avec confirm_full_order. Facture de livraison : uniquement en cas d’écart TTC, faire approuver la différence signée (cumul moins commande) puis la passer dans expected_difference_ttc. Relire review et copier review.revision dans expected_revision, obligatoire en mode strict.')]
     public function validate(
         #[Schema(enum: self::KINDS)] string $kind, int $id, string $expected_ref, float $expected_total_ttc,
         bool $confirm_full_order = false, ?float $expected_difference_ttc = null, ?string $expected_revision = null

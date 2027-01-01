@@ -181,7 +181,7 @@ foreach ($salesSwitches as $key => $label) {
     print '</select></label></p>';
 }
 print '<p><label>Remise maximale par ligne (%) <input inputmode="decimal" name="MCPSERVER_MAX_DISCOUNT" value="'.dol_escape_htmltag(getDolGlobalString('MCPSERVER_MAX_DISCOUNT')).'"></label> De 0 à 100, vide pour désactiver.</p>';
-print '<p>Le mode strict exige une relecture avant validation, même si le TTC reste identique. Vérifiez la compatibilité des clients MCP existants avant de l’activer.</p>';
+print '<p>Le mode strict exige une relecture avant validation, même si le TTC reste identique. Pour les noms de clients proches, les articles de libellé partagé ou absent et les ajouts sur plusieurs brouillons possibles du même type pour le client, il impose un accord web, y compris en mode Direct. Vérifiez la compatibilité des clients MCP existants avant de l’activer.</p>';
 print '<p>Les limites de remise et de marge s’appliquent à la validation MCP des devis, commandes et factures clients standard. Un coût absent ou nul ne permet pas de vérifier la marge. Si le blocage des ventes à perte est actif, un compte sans accès aux marges ne peut pas valider ces pièces par MCP.</p>';
 print '<button type="submit" class="button">'.$langs->trans('Save').'</button></form></td></tr>';
 

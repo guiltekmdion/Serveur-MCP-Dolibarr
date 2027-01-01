@@ -2,6 +2,12 @@
 
 Avant de déployer, sauvegardez le code, la base et les données de l’instance. Suspendez les automatisations. Lisez toutes les sections depuis votre version. Après mise à jour, vérifiez l’entité et les profils avec `server_info`, puis actualisez les catalogues des clients. [Reprendre les contrôles en lecture seule](docs/DEMARRAGE.md).
 
+## 2.7.0 · Vérification du choix et des montants
+
+**Si le mode strict est déjà actif**, les [sélections ambiguës](docs/DEMARRAGE.md#quand-le-choix-demande-un-accord) nécessitent désormais un accord web, même en mode Direct. Les clients automatisés doivent s’arrêter à `MCP_APPROVAL_REQUIRED` et présenter le lien. Si le mode strict est désactivé, ce changement ne l’active pas. Les 69 règles web par défaut et les six entrées compactes sont conservées.
+
+L’aperçu affiche les montants et mouvements déclarés. Les contrôles de ventilation des règlements sont partagés avec l’écriture. La lecture des ventes précise la différence entre le prix de la pièce et le tarif catalogue. Les outils de documents sont isolés dans leur propre classe. Aucun changement de table. Représenter les demandes d’accord ouvertes avant la mise à jour après vérification des données, puis actualiser le catalogue.
+
 ## 2.6.0 · Relecture des ventes et aperçu
 
 Les recherches filtrées signalent les ambiguïtés et les brouillons clients exposent une révision. Les homonymes visibles demandent une identité précise même hors mode strict. Mettez à jour les clients qui sélectionnent automatiquement le premier résultat. Les nouvelles options de [contrôle des ventes](docs/DEMARRAGE.md#vérifier-une-vente) sont désactivées à la mise à jour. Aucun changement de table, de profil existant ou des 69 accords web par défaut. Dans les profils personnalisés, autorisez explicitement la nouvelle consultation `dolibarr_preview` pour l’utiliser.

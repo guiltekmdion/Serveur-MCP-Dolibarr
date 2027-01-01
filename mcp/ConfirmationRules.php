@@ -76,7 +76,7 @@ final class ConfirmationRules
      * passe en direct sous un seuil, la pièce sera aussi contrôlée sous verrou.
      * Ne pas consulter, créer ni consommer de demande d'accord à cette étape.
      * @param array<string,mixed> $arguments
-     * @return array{requires_web_approval:bool,direct_limit:?float}
+     * @return array{requires_web_approval:bool,direct_limit:?float,selection?:array<string,string>}
      */
     public static function plan(string $name, array $arguments): array
     {
@@ -95,6 +95,10 @@ final class ConfirmationRules
             throw new ToolCallException('Opération interdite par les règles MCP de cette entité.');
         }
         Limits::preflight($name, $arguments);
+        $selection = Selection::review($name, $arguments);
+        if ($selection !== null) {
+            return ['requires_web_approval' => true, 'direct_limit' => null, 'selection' => $selection];
+        }
         if ($rule === 'direct') {
             return ['requires_web_approval' => false, 'direct_limit' => null];
         }
@@ -107,13 +111,19 @@ final class ConfirmationRules
         return ['requires_web_approval' => true, 'direct_limit' => null];
     }
 
-    /** @param array<string,mixed> $arguments */
-    public static function check(string $name, array $arguments): ?float
+    /**
+     * @param array<string,mixed> $arguments
+     * @return array{requires_web_approval:bool,direct_limit:?float,selection?:array<string,string>}
+     */
+    public static function check(string $name, array $arguments): array
     {
         $plan = self::plan($name, $arguments);
         if ($plan['requires_web_approval']) {
+            if (isset($plan['selection'])) {
+                $arguments['selection_a_confirmer'] = $plan['selection'];
+            }
             Approval::check($name, $arguments);
         }
-        return $plan['direct_limit'];
+        return $plan;
     }
 }

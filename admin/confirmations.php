@@ -112,7 +112,7 @@ if ($save) {
 
 llxHeader('', $langs->trans('McpConfirmations'));
 print dol_get_fiche_head(mcpserverAdminPrepareHead(), 'confirmations', $langs->trans('McpServerSetup'), -1, 'generic');
-print '<p>Choisissez qui peut se passer de l’accord web pour une écriture déjà autorisée. Les <a href="policy.php">droits et profils</a>, la lecture seule et les <a href="setup.php">plafonds bloquants</a> restent prioritaires.</p>';
+print '<p>Choisissez qui peut se passer de l’accord web pour une écriture déjà autorisée. Les <a href="policy.php">droits et profils</a>, la lecture seule et les <a href="setup.php">plafonds bloquants</a> restent prioritaires. En mode strict, les noms de clients proches, les articles de libellé partagé ou absent et les ajouts avec plusieurs brouillons possibles du même type pour ce client nécessitent un accord web, même en mode Direct.</p>';
 print '<form method="get" action="confirmations.php"><label>Règles pour <select name="target">';
 foreach ($targets as $id => $label) {
     print '<option value="'.dol_escape_htmltag($id).'"'.($id === $target ? ' selected' : '').'>'.dol_escape_htmltag($label).'</option>';

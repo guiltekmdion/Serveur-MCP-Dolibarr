@@ -72,6 +72,24 @@ Le contrôle porte sur la valeur absolue de chaque opération. Les créations de
 3. Passez le nom exact ou le code du client dans `expected_customer` pour créer un devis, une commande ou une facture client. Pour ajouter un article du catalogue, passez sa référence dans `expected_product_ref` avec `product_id`. Les lignes libres restent possibles. Même hors mode strict, deux noms identiques parmi les tiers visibles exigent un code unique. Deux libellés identiques exigent la référence.
 4. Relisez le brouillon avec `proposal_get`, `order_get` ou `invoice_get`. Contrôlez les dates, les lignes, les sous-totaux et le TTC. Présentez `review.warnings` à l’utilisateur et résolvez `review.blocking`. Transmettez `review.revision` dans `expected_revision` pour `sales_validate`. Après tout changement, relisez la pièce et faites confirmer la nouvelle version. Une révision fournie est toujours vérifiée, même hors mode strict.
 
+Une opération visible indique que le compte peut la demander. Pour répondre à « Puis-je valider ce devis ? », lisez le brouillon avec `proposal_get`. Si `review.blocking` contient un motif, expliquez le blocage. Sinon, contrôlez les règles avec `dolibarr_preview`. Une question sur la faisabilité ne vaut jamais autorisation d’écrire.
+
+### Quand le choix demande un accord
+
+En **mode strict**, même en accès Direct, une décision web est requise dans trois cas.
+
+- À la création d’un devis, d’une commande ou d’une facture client standard, une autre fiche visible présente le même début de nom. Le serveur compare les deux premiers mots si le nom en comporte au moins trois, sinon le premier mot. Le préfixe retenu doit correspondre au nom complet d’une autre fiche ou être suivi d’une espace. Les noms identiques nécessitent toujours un code client unique.
+- À l’ajout d’une ligne, même libre, ce client possède plusieurs brouillons standard du même type dans l’entité. Relisez le numéro demandé, le tiers et le total actuel. N’utilisez jamais le dernier brouillon par défaut.
+- À l’ajout d’un article du catalogue, le libellé est vide ou partagé avec un autre article visible. Vérifiez la référence, la quantité et le tarif avant d’approuver.
+
+Par exemple, « Atelier Boréal Tours » et « Atelier Boréal Blois » nécessitent une confirmation, même avec le bon code. L’aperçu indique le motif dans `selection_warning`. Contrôlez la ville, le code et la pièce demandée. Après accord, l’assistant reprend une seule fois les mêmes paramètres et la même clé. La décision vaut pour cette opération, sans autorisation permanente du client ou de l’article. Un refus ne doit pas être contourné par une ligne libre.
+
+Le rapprochement repose sur les libellés des fiches visibles. Des noms différents peuvent désigner le même groupe, et des noms proches peuvent désigner des clients sans lien. Si chaque création doit être confirmée, réglez **Accord web** sur les trois créations dans **Confirmations**. Une ligne libre ne déclenche pas la vérification du catalogue. Les conversions depuis une pièce existante restent hors de ces trois vérifications.
+
+### Contrôler les prix
+
+Sur les devis, commandes et factures clients, `unit_price_ht` est le prix unitaire HT de la pièce avant remise. Le champ `price_context` rappelle sa portée. Avec `product_id = 0`, la ligne ne renvoie à aucun article. Même si la ligne est liée à un article, vérifiez son tarif actuel dans le catalogue avant de le citer. Une ligne libre à 100 € HT avec 20 % de remise vaut 80 € HT par unité et ne renseigne aucun tarif catalogue.
+
 La **remise maximale** vise le pourcentage de remise de chaque ligne ordinaire à la validation des ventes standard. Par exemple, avec 15 %, 15 % passe et 15,01 % bloque. Laissez vide pour désactiver. Le **blocage des ventes à perte** compare le prix HT net au coût positif renseigné sur la ligne. Un coût absent ou nul ne permet pas de détecter une perte. Avec ce réglage, les comptes sans accès aux marges ne peuvent pas valider ces pièces par MCP. Les titres, sous-totaux et imputations d’avoirs ne sont pas assimilés à des articles. Ces règles concernent le MCP. Une référence exacte ne prouve pas que le choix correspond à l’intention du demandeur.
 
 ### Prévisualiser une écriture
@@ -96,6 +114,8 @@ La **remise maximale** vise le pourcentage de remise de chaque ligne ordinaire �
 
 En mode standard, passez directement l’objet `arguments` à `dolibarr_preview`. Le résultat contient `executed: false`, l’effet prévu et `requires_web_approval`. La prévisualisation contrôle le schéma, la disponibilité de l’opération et les règles de confirmation et de plafond sur les montants déclarés. Pour la validation d’une vente lisible, elle relit aussi la pièce. Elle ne réserve aucun numéro, ne demande aucun accord et ne simule pas les déclencheurs Dolibarr. Les contrôles métier définitifs, notamment ceux des factures liées aux livraisons, ont lieu à l’exécution. N’appelez l’écriture qu’après vérification et accord de l’utilisateur.
 
+Pour un paiement ventilé, contrôlez d’abord les factures et règlements existants. L’aperçu vérifie les parts, les doublons et la somme. Il affiche les soldes calculés à partir des valeurs fournies dans `requested.allocations`. Si le solde indiqué est faux ou a changé, seule la lecture de la pièce à jour permet de le savoir. Pour les expéditions, `requested.all_remaining` indique une demande portant sur tout le reliquat. Les données libres, fichiers et références bancaires restent hors de ce résumé.
+
 ## Configurer les confirmations
 
 Dans **Serveur MCP → Confirmations**, choisissez la cible puis cliquez sur **Afficher**. Sans réglage, les 69 opérations sensibles exigent toujours un accord web. Les 36 autres écritures peuvent s’exécuter directement si les droits le permettent. L’onglet **Autorisations** fixe les droits maximums. Un réglage de confirmation ne donne jamais un droit supplémentaire.
@@ -112,7 +132,7 @@ Dans **Serveur MCP → Confirmations**, choisissez la cible puis cliquez sur **A
 | Interdit | Masque l’opération et bloque son exécution. Si plusieurs types de pièces partagent un outil, il reste visible pour les types permis. |
 | Accord web | Exige une décision personnelle à usage unique dans Dolibarr. |
 | Direct jusqu’au seuil | Inclut le montant saisi en valeur absolue. Au-delà ou sans montant connu, un accord web est demandé. Un montant réel incohérent bloque l’exécution. |
-| Direct | Aucune confirmation web du module. Videz le champ de seuil avant de choisir cette option. Le client IA peut encore demander une confirmation. |
+| Direct | Exécution sans accord web, sauf pour les [sélections ambiguës en mode strict](#quand-le-choix-demande-un-accord). Videz le champ de seuil avant de choisir cette option. Le client IA peut encore demander une confirmation. |
 | Hériter | Retire le réglage de la cible. Sans aucune règle explicite, le comportement par défaut s’applique. |
 
 Les règles explicites de l’entité, des profils appliqués, du compte et de la connexion se cumulent. **Interdit** prime sur **Accord web**, puis sur le seuil le plus bas, puis sur **Direct**. Une règle de profil s’applique dès que l’entité, le compte ou la connexion utilise ce profil. La cible **Tous les profils personnalisés** concerne toutes les sélections personnalisées. La cible **Toutes les clés API** couvre toutes les connexions par clé de cette entité. Seul OAuth distingue les applications.
