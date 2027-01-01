@@ -8,11 +8,13 @@ use Dolibarr\McpServer\Subtotals;
 use Mcp\Server\Capability\Attribute\McpTool;
 
 /**
- * Documents de vente. Les lectures ne renvoient ni notes privées, ni marges,
+ * Documents de vente. Les lectures ne renvoient ni notes privées, ni marges par défaut,
  * ni objets Dolibarr bruts. Les écritures passent par les méthodes métier.
  */
 final class SalesTools
 {
+    use \Dolibarr\McpServer\SalesEditing;
+
     /** Noms de tables, droits et colonnes internes, jamais fournis par le client. */
     private const TYPES = [
         'proposal' => ['propal', 'datep', 'propal', 'propal_advance'],
@@ -130,13 +132,14 @@ final class SalesTools
         };
     }
 
-    private function load(string $kind, ?int $id, ?string $ref = null): \Propal|\Commande|\Facture
+    private function load(string $kind, ?int $id, ?string $ref = null, ?string $ref_ext = null): \Propal|\Commande|\Facture
     {
         global $db;
-        if (($id === null) === ($ref === null) || ($ref !== null && trim($ref) === '')) {
-            throw new ToolCallException('Fournir soit id, soit ref.');
+        if ((int) ($id !== null) + (int) ($ref !== null) + (int) ($ref_ext !== null) !== 1 || ($id === null && trim((string) ($ref ?? $ref_ext)) === '')) {
+            throw new ToolCallException('Fournir une seule valeur parmi id, ref et ref_ext.');
         }
-        $where = $id !== null ? 'd.rowid = '.Access::id($id) : "d.ref = '".$db->escape((string) $ref)."'";
+        $where = $id !== null ? 'd.rowid = '.Access::id($id)
+            : ($ref_ext !== null ? 'd.ref_ext' : 'd.ref')." = '".$db->escape((string) ($ref ?? $ref_ext))."'";
         $ids = Access::rows('SELECT d.rowid AS id'.$this->visibility($kind).' AND '.$where, 2);
         if ($ids['count'] !== 1 || !is_numeric($ids['rows'][0]['id'])) {
             throw new ToolCallException('Document inaccessible ou référence ambiguë.');
@@ -180,11 +183,16 @@ final class SalesTools
     }
 
     /** @return array<string,mixed> */
-    private function details(string $kind, ?int $id, ?string $ref): array
+    private function details(string $kind, ?int $id, ?string $ref, bool $with_margins, ?string $ref_ext): array
     {
         global $user;
-        $doc = $this->load($kind, $id, $ref);
+        $doc = $this->load($kind, $id, $ref, $ref_ext);
+        if ($with_margins) {
+            $this->marginAccess($doc);
+        }
         $data = [
+            'customer_ref' => $doc->ref_client, 'payment_term_id' => $doc->cond_reglement_id,
+            'payment_method_id' => $doc->mode_reglement_id,
             'thirdparty_id' => (int) $doc->socid,
             'total_ht' => $doc->total_ht, 'total_tva' => $doc->total_tva,
             'currency' => getDolCurrency(), 'lines' => [],
@@ -209,6 +217,14 @@ final class SalesTools
                 'vat_rate' => $line->tva_tx, 'discount_percent' => $line->remise_percent,
                 'total_ht' => $line->total_ht, 'total_ttc' => $line->total_ttc,
             ];
+            if ((int) $doc->status === 0 && $this->simpleLine($line)) {
+                $record['revision'] = $this->lineRevision($line);
+            }
+            if ($with_margins) {
+                $record['cost_price_ht'] = $line->pa_ht;
+                $record['margin_percent'] = $line->marge_tx;
+                $record['markup_on_sales_percent'] = $line->marque_tx;
+            }
             if (isset($remaining[$line->id])) {
                 $record['remaining_to_ship'] = $remaining[$line->id];
             }
@@ -218,24 +234,24 @@ final class SalesTools
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'proposal_get', description: 'Lire un devis par id ou référence exacte, avec lignes, statut, validation et fin de validité incluse. Une date dépassée ne classe pas le devis comme refusé.')]
-    public function proposal(?int $id = null, ?string $ref = null): array
+    #[McpTool(name: 'proposal_get', description: 'Lire un devis par id ou référence exacte, avec lignes, statut, validation et fin de validité incluse. Une date dépassée ne classe pas le devis comme refusé. ref_ext permet une recherche par référence externe. with_margins exige les droits de marge.')]
+    public function proposal(?int $id = null, ?string $ref = null, bool $with_margins = false, ?string $ref_ext = null): array
     {
-        return $this->details('proposal', $id, $ref);
+        return $this->details('proposal', $id, $ref, $with_margins, $ref_ext);
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'order_get', description: 'Lire une commande client et ses lignes par id ou référence. remaining_to_ship exclut les quantités en brouillon d’expédition.')]
-    public function order(?int $id = null, ?string $ref = null): array
+    #[McpTool(name: 'order_get', description: 'Lire une commande client et ses lignes par id ou référence. remaining_to_ship exclut les quantités en brouillon d’expédition. ref_ext permet une recherche par référence externe. with_margins exige les droits de marge.')]
+    public function order(?int $id = null, ?string $ref = null, bool $with_margins = false, ?string $ref_ext = null): array
     {
-        return $this->details('order', $id, $ref);
+        return $this->details('order', $id, $ref, $with_margins, $ref_ext);
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'invoice_get', description: 'Lire une facture client et ses lignes par id ou référence exacte.')]
-    public function invoice(?int $id = null, ?string $ref = null): array
+    #[McpTool(name: 'invoice_get', description: 'Lire une facture client et ses lignes par id ou référence exacte. ref_ext permet une recherche par référence externe. with_margins exige les droits de marge.')]
+    public function invoice(?int $id = null, ?string $ref = null, bool $with_margins = false, ?string $ref_ext = null): array
     {
-        return $this->details('invoice', $id, $ref);
+        return $this->details('invoice', $id, $ref, $with_margins, $ref_ext);
     }
 
     /** @return array<string,mixed> */

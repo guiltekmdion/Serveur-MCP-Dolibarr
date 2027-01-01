@@ -108,7 +108,7 @@ foreach ([
 }
 $builder = Server::builder()
     ->setServerInfo('Dolibarr MCP', \Dolibarr\McpServer\Access::VERSION, 'Acces MCP natif aux donnees Dolibarr')
-    ->setPaginationLimit(125)
+    ->setPaginationLimit(256)
     ->setInstructions($instructions)
     ->setSession($sessionStore, gcProbability: 5);
 (new \Dolibarr\McpServer\ToolRegistry())->register($builder);

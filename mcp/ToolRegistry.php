@@ -16,7 +16,7 @@ final class ToolRegistry implements ReferenceHandlerInterface
 {
     /** Seules ces opérations sont exposées en lecture seule. Tout ajout est une écriture par défaut. */
     private const READS = [
-        'dolibarr_help', 'shipment_billing_preview',
+        'dolibarr_help', 'shipment_billing_preview', 'sales_contacts',
         'product_sell_price', 'supplier_get', 'document_download', 'accounting_entry_list',
         'server_info', 'user_list', 'thirdparty_list', 'thirdparty_get', 'contact_list', 'contact_get',
         'product_list', 'product_get', 'warehouse_list', 'warehouse_get', 'stock_list', 'stock_movement_list',
@@ -74,6 +74,9 @@ final class ToolRegistry implements ReferenceHandlerInterface
         }
         if ($name === 'supplier_order_approve' || $name === 'supplier_order_refuse') {
             return Access::can('societe', 'lire') && Access::can('fournisseur', 'commande', 'lire') && Access::can('fournisseur', 'commande', 'approuver');
+        }
+        if ($name === 'sales_contacts' && !Access::can('societe', 'contact', 'lire')) {
+            return false;
         }
         if ($name === 'sales_add_title' || $name === 'sales_add_subtotal') {
             return Subtotals::available($name === 'sales_add_title');
@@ -135,11 +138,13 @@ final class ToolRegistry implements ReferenceHandlerInterface
             'contact_delete' => Access::can('societe', 'contact', 'supprimer'),
             'proposal_create', 'proposal_add_line' => Access::can('propal', 'creer'),
             'proposal_reminder_send' => Access::can('propal', 'creer') && (!$advanced || Access::can('propal', 'propal_advance', 'send')),
+            'sales_contact' => Access::can('societe', 'contact', 'lire') && self::canModifySale(false),
+            'order_status' => Access::can('commande', 'creer') || ($advanced && Access::can('commande', 'order_advance', 'close')),
             'order_create', 'order_add_line' => Access::can('commande', 'creer'),
             'order_from_proposal' => Access::can('commande', 'creer') && Access::can('propal', 'lire'),
             'invoice_create', 'invoice_add_line' => Access::can('facture', 'creer'),
             'invoice_from_order' => Access::can('facture', 'creer') && Access::can('commande', 'lire'),
-            'sales_validate', 'sales_remove_line', 'document_build', 'document_attach' => self::canModifySale($name === 'sales_validate' && $advanced),
+            'sales_validate', 'sales_remove_line', 'sales_update_line', 'sales_move_line', 'sales_update_header', 'sales_to_draft', 'document_build', 'document_attach' => self::canModifySale($name === 'sales_validate' && $advanced),
             'supplier_order_create' => Access::can('fournisseur', 'commande', 'creer'),
             'supplier_invoice_create' => Access::can('fournisseur', 'facture', 'creer'),
             'supplier_add_line', 'supplier_validate' => self::canModifyPurchase($name === 'supplier_validate' && $advanced),

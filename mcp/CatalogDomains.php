@@ -36,6 +36,7 @@ final class CatalogDomains
             'invoice_from_shipment', 'shipment_billing_preview' => ['shipping', 'sales'],
             'invoice_record_transfer' => ['sales', 'finance'],
             'shipment_create', 'shipment_validate' => ['shipping', 'sales', 'inventory'],
+            'sales_contacts', 'sales_contact' => ['sales', 'crm'],
             'customer_brief' => ['crm', 'sales', 'support'],
             'payment_calendar' => ['sales', 'purchases'],
             default => match (explode('_', $name, 2)[0]) {
