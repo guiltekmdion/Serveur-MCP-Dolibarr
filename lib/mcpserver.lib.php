@@ -17,6 +17,7 @@ function mcpserverAdminPrepareHead()
 
     $h = 0;
     $head = array();
+    $head[$h++] = [dol_buildpath("/mcpserver/admin/start.php", 1), $langs->trans("McpStart"), "start"];
 
     $head[$h][0] = dol_buildpath("/mcpserver/admin/setup.php", 1);
     $head[$h][1] = $langs->trans("Settings");

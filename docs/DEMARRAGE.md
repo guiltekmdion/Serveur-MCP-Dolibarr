@@ -1,0 +1,106 @@
+# Premier accès au serveur MCP
+
+## Installer le ZIP
+
+Prévoyez **Dolibarr 24.0+**, **PHP 8.2+**, un compte administrateur pour le déploiement et un utilisateur interne restreint pour les essais. Sur une installation existante, consultez d’abord les [notes de migration](../CHANGELOG.md).
+
+1. Dans **Configuration → Modules/Applications → Déployer/Installer un module externe**, chargez `module_mcpserver-2.4.0.zip` avec ses dépendances. Si vous avez les sources, suivez [l’installation avec Composer](../README.md#installation-et-mise-à-jour).
+2. Activez les modules **API REST**, **Tiers** et **Serveur MCP**. Dans les permissions de l’utilisateur de test, accordez **Accéder au serveur MCP** et la lecture des tiers.
+3. Ouvrez **Serveur MCP → Démarrage** dans l’entité à tester. Corrigez les prérequis signalés. Vérifiez que Dolibarr connaît sa véritable URL HTTPS, y compris derrière un proxy. Le diagnostic reste local et ne contacte aucun service extérieur.
+4. Sur une installation neuve, le serveur est fermé, tous les domaines sont cochés et le mode standard est sélectionné. Choisissez **Compact** (outils à la demande) ou **Standard** dans l’assistant, puis **Activer la lecture des tiers**. Ce bouton remplace les réglages de l’entité pour limiter le catalogue à **Tiers et contacts**, imposer la lecture seule et désactiver les envois et transferts de fichiers. Il exige déjà le profil **Observateur** et le domaine Tiers et contacts. Les restrictions par compte et application ne changent pas.
+5. Copiez l’URL complète du serveur et [configurez votre client](CLIENTS.md) avec une clé utilisateur ou [OAuth](OAUTH.md) en lecture seule. **Fermer le point d’accès MCP** coupe les appels sans effacer vos réglages. Pour une configuration existante, utilisez **Réglages** et **Autorisations** pour conserver vos choix.
+
+## Premier essai
+
+Demandez à l’assistant de lire `server_info`. Comparez `entity` et `user_id` aux identifiants attendus. Vérifiez `profiles`, `read_only: true` et `compact`. Arrêtez si le compte ou l’entité diffère.
+
+Demandez ensuite de lister au plus trois tiers. Pour un client technique, voici le contenu de `params` pour `tools/call`.
+
+**Mode standard**
+
+```json
+{"name":"thirdparty_list","arguments":{"limit":3}}
+```
+
+**Mode compact** — Recherchez puis décrivez l’opération avant de l’appeler.
+
+```json
+{"name":"dolibarr_search","arguments":{"query":"tiers"}}
+```
+
+```json
+{"name":"dolibarr_describe","arguments":{"name":"thirdparty_list"}}
+```
+
+```json
+{"name":"dolibarr_read","arguments":{"name":"thirdparty_list","arguments":{"limit":3}}}
+```
+
+Une liste vide est possible. Comparez avec les fiches visibles dans Dolibarr **sous le même compte**. `thirdparty_create` et `dolibarr_write` doivent être absents en lecture seule. L’administrateur peut retrouver `thirdparty_list` dans **Journal**, y compris en mode compact.
+
+## Choisir un profil
+
+Dans **Autorisations**, réglez d’abord le maximum pour l’entité. Les règles utilisateur, application OAuth et clés API peuvent seulement le restreindre. La règle des clés s’applique à **toutes les clés de l’entité**. Pour distinguer deux applications, enregistrez deux clients OAuth. **Hériter** enlève la restriction de la règle sélectionnée.
+
+| Besoin | Profil | Limite utile |
+|---|---|---|
+| Consulter les données autorisées | **Observateur** | Aucune écriture. Réduisez aussi les domaines visibles. |
+| Préparer des devis, commandes ou factures clients | **Assistant commercial** | Brouillons et lectures commerciales. Aucune validation ni relance. |
+| Convertir, classer un devis, valider un devis ou une commande | **Commercial** | Relances si activées. Validation des factures exclue. |
+| Facturer, valider une facture client, enregistrer un règlement ou imputer un avoir | **Comptabilité** | Validation des devis et commandes exclue. |
+| Choisir des opérations précises, par exemple la gestion des expéditions | **Personnalisé** | Cochez aussi les lectures nécessaires au contrôle des pièces. |
+
+Pour partir d’un profil prédéfini, enregistrez-le, ouvrez **Personnaliser les opérations**, ajustez les cases, sélectionnez **Personnalisé** et enregistrez. Les suppressions et fusions exigent une sélection explicite. Une autorisation sur une opération peut donner accès à des données liées.
+
+Pour ouvrir les écritures, commencez sur une base de test avec **Assistant commercial**. Vérifiez les droits métier, les domaines, les restrictions par compte et les plafonds. Désactivez **Lecture seule** en dernier. Avec OAuth, demandez un nouveau consentement pour `mcp.read mcp.write`. Reconnectez le client et exigez sa confirmation pour chaque écriture.
+
+## Plafonds par opération
+
+Dans **Réglages → Plafonds de l’entité**, saisissez les montants en devise de la société, sans séparateur de milliers, puis enregistrez. Un champ vide laisse le plafond désactivé. **Zéro** bloque tout montant non nul couvert. Un montant égal au plafond reste possible sous réserve des autres contrôles.
+
+| Plafond | Opérations couvertes |
+|---|---|
+| Engagement par document TTC | Validation client et fournisseur, acceptation d’un devis, approbation et passage d’une commande fournisseur, validation de contrat, activation de service, approbation de note de frais. |
+| Règlement ou imputation par opération | Virements clients et fournisseurs, paiement client ventilé sur son total, imputation d’avoir, cotisation. |
+
+Le contrôle porte sur la valeur absolue de chaque opération. Les créations de brouillons et les refus restent possibles. Plusieurs paiements distincts ne sont pas cumulés. Un accord ne permet jamais de dépasser un plafond. Un plafond actif bloque les montants invérifiables et les devises étrangères des opérations couvertes.
+
+## Approuver une opération
+
+Les écritures portant la mention **Accord web** dans **Autorisations** exigent une décision personnelle dans Dolibarr, notamment les validations, règlements et suppressions. Prévoyez un accès web au même compte. Cette confirmation n’instaure pas une validation par un second responsable.
+
+1. Si le serveur répond `MCP_APPROVAL_REQUIRED`, **aucune écriture n’a eu lieu**. L’assistant doit vous présenter le lien. Vérifiez le domaine et ouvrez-le vous-même avec le même compte dans la même entité.
+2. Contrôlez l’opération, les identifiants, les montants et les arguments. En cas de doute, choisissez **Refuser**. Après `MCP_APPROVAL_DENIED`, arrêtez.
+3. **Autoriser une fois** permet de refaire le même appel. Le clic n’exécute rien. Demandez à l’assistant de le renvoyer **une fois** dans les cinq minutes suivant la demande initiale, avec les mêmes arguments, la même connexion et la même clé d’idempotence si utilisée.
+4. Vérifiez la pièce dans Dolibarr. Après une réponse réseau incertaine, relisez la pièce avant toute reprise. Un client capable de fournir `Idempotency-Key` doit garder un UUID par intention. [Détails sur les reprises](QUALITE.md#reprise).
+
+La page présente les valeurs demandées. Comparez-les à la pièce dans l’ERP avant de décider. Pour un PDF, comparez son empreinte SHA-256. Le montant d’une activation de service est contrôlé à l’exécution sur le contrat.
+
+Le serveur conserve au plus 20 demandes actives par compte et entité. L’aperçu chiffré est limité à 32 Kio. Les accords exigent le chiffrement natif de Dolibarr (OpenSSL et clé d’instance), un stockage privé accessible en écriture et des verrous partagés si plusieurs serveurs traitent les requêtes. En cas d’indisponibilité, l’action est bloquée.
+
+## Journal
+
+Dans **Serveur MCP → Journal**, l’administrateur retrouve les 100 derniers appels correspondant au jour UTC et aux filtres de l’entité. Filtrez par compte, application, opération ou état. Un identifiant numérique est affiché quand il est disponible. Les connexions par clé partagent le libellé **Clé API**.
+
+Le journal local est actif par défaut. Il exclut les contenus, clés, paramètres libres et réponses brutes. Les rejets avant sélection d’une opération, dont l’échec d’authentification, n’y figurent pas. Une ligne « À confirmer » indique une demande, jamais la réussite de l’écriture.
+
+La conservation est de **7 jours** par défaut, au choix 1, 7, 14 ou 30 jours. La purge intervient au prochain accès. La rotation à deux fichiers de 1 Mio par jour et par entité peut réduire cet historique. Traitez ce journal comme une aide au suivi opérationnel.
+
+## Dépannage
+
+| Symptôme | Vérification |
+|---|---|
+| `503` | Consulter **Démarrage**, puis vérifier les modules, le point d’accès et la présence de `vendor/autoload.php`. |
+| `401` | Vérifier le mode d’accès, les en-têtes transmis par le proxy et, en OAuth, [la découverte](OAUTH.md). |
+| `403` ou `Invalid Host header` | Vérifier les droits, l’entité et l’hôte public de `$dolibarr_main_url_root` dans `htdocs/conf/conf.php`. Le proxy doit préserver `Host` et le protocole et le port publics vus par PHP. |
+| Outil absent | Vérifier `server_info` puis les [domaines nécessaires](../README.md#réduire-le-catalogue), profils, droits, portées et restrictions du client. En compact, utiliser `dolibarr_search`. |
+| Approbation expirée | Vérifier d’abord la pièce. Si l’opération reste nécessaire, présenter une nouvelle demande à l’utilisateur. |
+| Journal inaccessible | Vérifier l’écriture par PHP dans `DOL_DATA_ROOT/mcpserver`. Maintenir les données hors accès web. |
+
+Sur plusieurs serveurs, partagez le répertoire de données avec des verrous de fichiers fiables. Derrière un proxy de confiance, assurez-vous que `REMOTE_ADDR` représente l’adresse réelle pour les restrictions IP. Ne consignez jamais les en-têtes d’authentification.
+
+## Désactiver l’accès
+
+Pour interrompre les appels, désactivez le point d’accès dans **Réglages**. Pour retirer un accès individuel, [révoquez l’autorisation ou remplacez la clé](CLIENTS.md#vérifier-et-révoquer).
+
+Pour désinstaller le module, supprimez d’abord dans **OAuth** les applications dont vous souhaitez retirer les identifiants. Désactiver OAuth ou le module révoque les jetons de l’entité et conserve les applications enregistrées. Désactivez le module avant de retirer son répertoire de code. Les pièces et les opérations créées restent dans Dolibarr.

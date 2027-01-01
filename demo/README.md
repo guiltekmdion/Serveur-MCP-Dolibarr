@@ -118,3 +118,11 @@ PY
 ```
 
 Ce parcours de base couvre 104 opérations, y compris la clôture d’une expédition, et le refus d’envoi. Pour les 197 opérations hors envoi, consulter la [recette complète](../docs/V115.md#recette-cumulée-des-huit-versions) sur une démo neuve par mode. La [recette détaillée](../docs/RECETTE-1.7.md) distingue l’essai séparé avec un faux transport. Ne jamais activer le courrier réel pour cette recette. Le test OAuth accepte également `--compact` sur la démo HTTPS.
+
+## Contrôler une version 2.4 sur une base jetable
+
+La démo démarre sur le profil Observateur. Pour une première vérification, consultez les [réglages et profils](../docs/DEMARRAGE.md). Les identifiants de cette démo sont publics. Ne l’exposez jamais sur Internet.
+
+- Sans base, lancez `bash dev/check.sh /chemin/htdocs` depuis la racine du dépôt. La vérification inclut les liens locaux du paquet, le catalogue, les règles de profils, les plafonds et le journal.
+- Avec une démo HTTPS locale sur le port 18443 et le certificat de test approuvé par Python, `MCPSERVER_DEMO=1 python3 dev/start_test.py --write-demo` teste le démarrage, la fermeture puis la reprise. Ajoutez `--compact` sur une copie neuve pour le mode compact. Le test modifie les réglages de l’entité.
+- Pour les scénarios d’écriture en HTTP local, préparez une [base de recette complète](../docs/V115.md#recette-cumulée-des-huit-versions). Les contrôles complémentaires sont `dev/approval_test.py`, `dev/limits_test.py` et `dev/audit_test.py`, chacun avec `--write-demo` et, en mode compact, `--compact`. Utilisez une copie neuve par test. Les formulaires d’accord sont réellement soumis à Dolibarr.

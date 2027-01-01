@@ -29,7 +29,7 @@ dol_include_once('/mcpserver/lib/mcpserver.lib.php');
 
 $langs->loadLangs(array("admin", "mcpserver@mcpserver"));
 
-if (empty($user->admin) || !isModEnabled('mcpserver')) {
+if (empty($user->admin) || !empty($user->socid) || !isModEnabled('mcpserver')) {
     accessforbidden();
 }
 
@@ -113,7 +113,7 @@ llxHeader('', $langs->trans("McpServerSetup"));
 $head = mcpserverAdminPrepareHead();
 print dol_get_fiche_head($head, 'settings', $langs->trans("McpServerSetup"), -1, 'generic');
 
-print '<p class="info">Commencez en lecture seule. Définissez ensuite le profil dans <a href="policy.php">Autorisations</a> avant d’ouvrir les écritures. Sans profil, le serveur reste en observation.</p>';
+print '<p class="info"><a href="start.php">Démarrage guidé en lecture seule et diagnostic</a>. Définissez ensuite le profil dans <a href="policy.php">Autorisations</a> avant d’ouvrir les écritures. Sans profil, le serveur reste en observation.</p>';
 print '<table class="noborder centpercent">';
 print '<tr class="liste_titre"><td>'.$langs->trans("Parameter").'</td><td>'.$langs->trans("Value").'</td></tr>';
 
