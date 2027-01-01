@@ -4,7 +4,7 @@
 
 Prévoyez **Dolibarr 24.0+**, **PHP 8.2+**, un compte administrateur pour le déploiement et un utilisateur interne restreint pour les essais. Sur une installation existante, consultez d’abord les [notes de migration](../CHANGELOG.md).
 
-1. Dans **Configuration → Modules/Applications → Déployer/Installer un module externe**, chargez `module_mcpserver-2.5.0.zip` avec ses dépendances. Si vous avez les sources, suivez [l’installation avec Composer](../README.md#installation-et-mise-à-jour).
+1. Dans **Configuration → Modules/Applications → Déployer/Installer un module externe**, chargez `module_mcpserver-2.7.0.zip` avec ses dépendances. Si vous avez les sources, suivez [l’installation avec Composer](../README.md#installation-et-mise-à-jour).
 2. Activez les modules **API REST**, **Tiers** et **Serveur MCP**. Dans les permissions de l’utilisateur de test, accordez **Accéder au serveur MCP** et la lecture des tiers.
 3. Ouvrez **Serveur MCP → Démarrage** dans l’entité à tester. Corrigez les prérequis signalés. Vérifiez que Dolibarr connaît sa véritable URL HTTPS, y compris derrière un proxy. Le diagnostic reste local et ne contacte aucun service extérieur.
 4. Sur une installation neuve, le serveur est fermé, tous les domaines sont cochés et le mode standard est sélectionné. Choisissez **Compact** (outils à la demande) ou **Standard** dans l’assistant, puis **Activer la lecture des tiers**. Ce bouton remplace les réglages de l’entité pour limiter le catalogue à **Tiers et contacts**, imposer la lecture seule et désactiver les envois et transferts de fichiers. Il exige déjà le profil **Observateur** et le domaine Tiers et contacts. Les restrictions par compte et application ne changent pas.
