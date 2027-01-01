@@ -1,14 +1,14 @@
-# Serveur MCP pour Dolibarr · 1.11.0
+# Serveur MCP pour Dolibarr · 1.12.0
 
 Module PHP natif pour interroger et piloter Dolibarr depuis un client [MCP](https://modelcontextprotocol.io/). Le serveur utilise les classes métier de l’ERP et le [SDK PHP officiel](https://github.com/modelcontextprotocol/php-sdk). Il n’embarque ni agent autonome ni service Node.
 
-**[Mode compact](#mode-compact)** · **[Recette du socle 1.7](docs/RECETTE-1.7.md)** · **[Connexion OAuth](docs/OAUTH.md)** · **[Opérations avancées et limites de l’API](docs/API-24.md)** · **[Catalogue des 148 outils](docs/CATALOGUE.md)** · **[Audit des 50 cas](docs/AUDIT-MCP.md)** · **[Démo et tests](https://github.com/guiltekmdion/Serveur-MCP-Dolibarr/tree/main/demo)**
+**[Mode compact](#mode-compact)** · **[Recette du socle 1.7](docs/RECETTE-1.7.md)** · **[Connexion OAuth](docs/OAUTH.md)** · **[Opérations avancées et limites de l’API](docs/API-24.md)** · **[Catalogue des 163 outils](docs/CATALOGUE.md)** · **[Audit des 50 cas](docs/AUDIT-MCP.md)** · **[Démo et tests](https://github.com/guiltekmdion/Serveur-MCP-Dolibarr/tree/main/demo)**
 
-Dernières versions · [1.11](docs/V111.md) · [1.10](docs/V110.md) · [1.9](docs/V19.md) · [1.8](docs/V18.md)
+Dernières versions · [1.12](docs/V112.md) · [1.11](docs/V111.md) · [1.10](docs/V110.md) · [1.9](docs/V19.md) · [1.8](docs/V18.md)
 
 ## Installation et mise à jour
 
-La version 1.11 requiert **Dolibarr 24.0 ou ultérieur et PHP 8.2 ou ultérieur**. La recette est réalisée sur Dolibarr 24.0.4. Pour une installation depuis les sources, utiliser Composer 2.
+La version 1.12 requiert **Dolibarr 24.0 ou ultérieur et PHP 8.2 ou ultérieur**. La recette est réalisée sur Dolibarr 24.0.4. Pour une installation depuis les sources, utiliser Composer 2.
 
 ```bash
 cd htdocs/custom
@@ -20,7 +20,7 @@ composer check-platform-reqs --no-dev
 
 Pour une mise à jour, remplacer les fichiers du module puis exécuter les deux commandes Composer dans son répertoire. Reconnecter les clients pour rafraîchir le catalogue. Le SDK 0.10 prend en charge les sessions MCP 2025-11-25 et les requêtes autonomes 2026-07-28.
 
-Pour fabriquer le paquet installable depuis les sources, lancer `bash dev/package.sh /tmp/distribution` avec Composer, zip et unzip. L’archive `module_mcpserver-1.11.0.zip` contient les dépendances de production. Installer cette archive dans Dolibarr via **Configuration → Modules/Applications → Déployer/Installer un module externe**.
+Pour fabriquer le paquet installable depuis les sources, lancer `bash dev/package.sh /tmp/distribution` avec Composer, zip et unzip. L’archive `module_mcpserver-1.12.0.zip` contient les dépendances de production. Installer cette archive dans Dolibarr via **Configuration → Modules/Applications → Déployer/Installer un module externe**.
 
 1. Activer **API REST**, **Serveur MCP** et les modules métier nécessaires.
 2. Attribuer **Accéder au serveur MCP** et les droits métier utiles à chaque utilisateur. Réserver les comptes d’automatisation à leur usage.
@@ -54,7 +54,7 @@ Le guide local contient 29 fiches en français. Chaque fiche donne les étapes d
 
 Dans **Serveur MCP → Réglages**, activer **Mode compact (recherche à la demande)**. Actualiser le catalogue dans le client IA et le reconnecter. Vérifier `compact: true` dans `server_info`. Pour retrouver les outils individuels, désactiver la même option et actualiser à nouveau le client.
 
-Le catalogue initial présente au maximum six outils. Les 148 opérations restent disponibles selon les droits et les domaines de l’entité. La correspondance avec les fonctions PHP est interne au serveur. La recherche utilise un vocabulaire local français et anglais. Aucun modèle supplémentaire, service externe ou index de données clients n’intervient.
+Le catalogue initial présente au maximum six outils. Les 163 opérations restent disponibles selon les droits et les domaines de l’entité. La correspondance avec les fonctions PHP est interne au serveur. La recherche utilise un vocabulaire local français et anglais. Aucun modèle supplémentaire, service externe ou index de données clients n’intervient.
 
 | Outil visible | Utilisation |
 |---|---|
@@ -91,13 +91,13 @@ Dans **Serveur MCP → Réglages**, cocher les domaines utiles à l’entité pu
 
 | Sélection de référence | Outils | Octets de la réponse JSON-RPC `tools/list` |
 |---|---:|---:|
-| Tous les domaines | 148 | 81 139 |
+| Tous les domaines | 163 | 89 357 |
 | Compact, tous les domaines | 6 | 2 834 |
 | Tiers et contacts | 13 | 6 826 |
 | Tiers et contacts sans droit de modification | 6 | 2 452 |
 | Tiers et ventes | 58 | 33 301 |
 | Socle seul | 2 | 934 |
-| Tous les domaines, OAuth en lecture seule | 69 | 32 774 |
+| Tous les domaines, OAuth en lecture seule | 74 | 35 249 |
 | Compact, OAuth lecture seule | 5 | 2 306 |
 
 Mesures du SDK avec la configuration simulée de `dev/catalog_test.php`. Le volume réellement chargé dans le contexte dépend du client. L’aide complète et les fichiers sont récupérés à la demande. Les réponses de recherche, les schémas demandés et les résultats métier ont un coût supplémentaire. Pour un petit catalogue, le mode standard peut être plus léger. Le profil externe de trois outils passe par exemple de 1 330 à 1 912 octets en mode compact.
@@ -110,10 +110,10 @@ Le serveur filtre les domaines selon les modules actifs et les droits de base. L
 
 | Configuration interne avec tous les domaines actifs et les droits requis | Opérations maximum |
 |---|---|
-| Lecture seule, sans téléchargement | 68 |
-| Lecture seule avec téléchargement | 69 |
-| Écritures ouvertes, sans transfert de fichiers ni e-mail | 145 |
-| Écritures, dépôt et téléchargement de fichiers, relances et courrier autorisés | 148 |
+| Lecture seule, sans téléchargement | 73 |
+| Lecture seule avec téléchargement | 74 |
+| Écritures ouvertes, sans transfert de fichiers ni e-mail | 160 |
+| Écritures, dépôt et téléchargement de fichiers, relances et courrier autorisés | 163 |
 
 - La ressource `dolibarr://server/info` décrit le contexte de connexion. Les modèles `customer_brief` et `payment_calendar` préparent une analyse en lecture seule.
 - Les listes utilisent généralement `limit` (1 à 100, 25 par défaut) et `offset` (à partir de 0). Les dates utilisent le format AAAA-MM-JJ. Certains nombres issus de la base sont des chaînes décimales.

@@ -111,12 +111,26 @@ final class SupportTools
     #[McpTool(name: 'ticket_priority', description: 'Modifier la priorité d’un ticket avec un code actif, par exemple HIGH.')]
     public function priority(int $id, string $severity): array
     {
-        global $db, $user, $conf;
+        global $user;
+        Access::transaction(function () use ($id, $severity, $user): int {
+            $ticket = $this->editableTicket($id, true);
+            $ticket->severity_code = $this->code('severity', $severity);
+            return $ticket->update($user);
+        });
+        return ['id' => $id, 'severity' => $severity];
+    }
+
+    private function editableTicket(int $id, bool $manage): \Ticket
+    {
+        global $db, $conf;
         Access::check('ticket', 'write');
-        if (getDolGlobalString('MAIN_USE_ADVANCED_PERMS')) {
+        if ($manage && getDolGlobalString('MAIN_USE_ADVANCED_PERMS')) {
             Access::check('ticket', 'manage_advance');
         }
-        Access::one('SELECT t.rowid'.$this->ticketScope().' AND t.rowid = '.Access::id($id));
+        $sql = 'SELECT t.rowid'.$this->ticketScope().' AND t.rowid = '.Access::id($id);
+        if (!Access::rows($sql, 1, 0, true)['count']) {
+            throw new ToolCallException('Ticket inaccessible.');
+        }
         require_once DOL_DOCUMENT_ROOT.'/ticket/class/ticket.class.php';
         $ticket = new \Ticket($db);
         if ($ticket->fetch($id) <= 0 || (int) $ticket->entity !== (int) $conf->entity
@@ -126,11 +140,43 @@ final class SupportTools
         if ($ticket->fk_soc > 0) {
             Access::party((int) $ticket->fk_soc);
         }
-        $ticket->severity_code = $this->code('severity', $severity);
-        if ($ticket->update($user) <= 0) {
-            throw new ToolCallException('Priorité non modifiée.');
+        return $ticket;
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'ticket_messages', description: 'Lire les réponses du ticket, hors message initial (ticket_get). Les notes privées exigent include_private=true et les droits de gestion.')]
+    public function messages(int $id, bool $include_private = false, int $limit = 25, int $offset = 0): array
+    {
+        $this->ticket($id);
+        $codes = "'TICKET_MSG', 'TICKET_MSG_SENTBYMAIL'";
+        if ($include_private) {
+            if (!Access::can('ticket', 'write') || (getDolGlobalString('MAIN_USE_ADVANCED_PERMS') && !Access::can('ticket', 'manage_advance'))) {
+                throw new ToolCallException('Lecture des notes internes refusée.');
+            }
+            $codes .= ", 'TICKET_MSG_PRIVATE', 'TICKET_MSG_PRIVATE_SENTBYMAIL'";
         }
-        return ['id' => $id, 'severity' => $severity];
+        $sql = 'SELECT a.id, a.datep AS created_at, a.fk_user_author AS user_id, a.note AS message,'
+            ." CASE WHEN a.code IN ('TICKET_MSG_PRIVATE','TICKET_MSG_PRIVATE_SENTBYMAIL') THEN 1 ELSE 0 END AS is_private"
+            .' FROM '.MAIN_DB_PREFIX."actioncomm a WHERE a.elementtype = 'ticket' AND a.fk_element = ".$id
+            .' AND a.entity IN ('.getEntity('agenda').') AND a.code IN ('.$codes.') ORDER BY a.datep DESC, a.id DESC';
+        return Access::rows($sql, $limit, $offset);
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'ticket_add_message', description: 'Ajouter une note privée au ticket ouvert. publish=true publie le message visible par le client. Confirmer la référence. Aucun envoi de mail demandé.')]
+    public function addMessage(int $id, string $expected_ref, string $message, bool $publish = false): array
+    {
+        global $user;
+        $messageId = Access::transaction(function () use ($id, $expected_ref, $message, $publish, $user): int {
+            $ticket = $this->editableTicket($id, false);
+            if ($ticket->ref !== $expected_ref) {
+                throw new ToolCallException('Référence du ticket à vérifier.');
+            }
+            $ticket->private = $publish ? '0' : '1';
+            $ticket->message = Access::text($message, 64000);
+            return $ticket->createTicketMessage($user);
+        });
+        return ['id' => $id, 'message_id' => $messageId, 'published' => $publish];
     }
 
     private function interventionScope(): string
@@ -159,9 +205,9 @@ final class SupportTools
     #[McpTool(name: 'intervention_get', description: 'Consulter une fiche et ses lignes paginées, avec les horaires et les durées en secondes.')]
     public function intervention(int $id, int $limit = 25, int $offset = 0): array
     {
-        $header = Access::one('SELECT f.rowid AS id, f.ref, f.fk_soc AS thirdparty_id, f.description, f.fk_statut AS status'
+        $header = Access::one('SELECT f.rowid AS id, f.ref, f.fk_soc AS thirdparty_id, f.description, f.fk_statut AS status, f.duree AS seconds, f.signed_status'
             .$this->interventionScope().' AND f.rowid = '.Access::id($id));
-        $sql = 'SELECT rowid AS id, description, date AS starts_at, duree AS seconds FROM '.MAIN_DB_PREFIX
+        $sql = 'SELECT rowid AS id, description, date AS starts_at, duree AS seconds, product_type, special_code FROM '.MAIN_DB_PREFIX
             .'fichinterdet WHERE fk_fichinter = '.$id.' ORDER BY rang, rowid';
         return $header + ['lines' => Access::rows($sql, $limit, $offset)['rows']];
     }
@@ -186,6 +232,194 @@ final class SupportTools
             return (int) $f->id;
         });
         return ['id' => $id, 'ref' => $f->ref];
+    }
+
+    private function editableIntervention(int $id, string $ref, bool $closing = false): \Fichinter
+    {
+        global $db, $conf;
+        Access::check('ficheinter', 'creer');
+        require_once DOL_DOCUMENT_ROOT.'/fichinter/class/fichinter.class.php';
+        $sql = 'SELECT f.rowid'.$this->interventionScope().' AND f.rowid = '.Access::id($id).' AND f.entity = '.((int) $conf->entity);
+        $f = new \Fichinter($db);
+        if (!Access::rows($sql, 1, 0, true)['count'] || $f->fetch($id) <= 0 || $f->ref !== $ref
+            || (int) $f->status !== ($closing ? \Fichinter::STATUS_VALIDATED : \Fichinter::STATUS_DRAFT)
+            || (!$closing && (int) $f->signed_status !== 0)) {
+            throw new ToolCallException('Fiche inaccessible, signée, de mauvaise référence ou de statut incompatible.');
+        }
+        Access::party((int) $f->socid);
+        $links = 'SELECT rowid FROM '.MAIN_DB_PREFIX.'element_element'
+            ." WHERE (sourcetype IN ('fichinter','intervention') AND fk_source = ".$id." AND targettype = 'facture')"
+            ." OR (targettype IN ('fichinter','intervention') AND fk_target = ".$id." AND sourcetype = 'facture')";
+        if (Access::rows($links, 1)['count'] > 0) {
+            throw new ToolCallException('Cette fiche est déjà liée à une facture.');
+        }
+        return $f;
+    }
+
+    private function interventionLine(int $id, int $lineId, int $seconds): \FichinterLigne
+    {
+        global $db;
+        $line = new \FichinterLigne($db);
+        $sql = 'SELECT l.rowid FROM '.MAIN_DB_PREFIX.'fichinterdet l WHERE l.fk_fichinter = '.$id
+            .' AND l.rowid = '.Access::id($lineId).' AND l.duree = '.Access::id($seconds)
+            .' AND COALESCE(l.product_type,0) = 0 AND COALESCE(l.special_code,0) = 0'
+            .' AND NOT EXISTS (SELECT 1 FROM '.MAIN_DB_PREFIX.'element_time e WHERE e.intervention_line_id = l.rowid)';
+        if (!Access::rows($sql, 1, 0, true)['count'] || $line->fetch($lineId) <= 0 || (int) $line->fk_fichinter !== $id) {
+            throw new ToolCallException('Ligne absente, modifiée, spéciale ou liée à du temps saisi.');
+        }
+        return $line;
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'intervention_save_line', description: 'Ajouter une ligne datée au brouillon (action add) ou la corriger (update avec line_id et expected_seconds). Date AAAA-MM-JJ, heure locale HH:MM.')]
+    public function saveLine(int $id, string $expected_ref, string $action, string $description, string $date, string $time, int $minutes, ?int $line_id = null, ?int $expected_seconds = null): array
+    {
+        global $user;
+        $start = $this->startTime($date, $time, $minutes);
+        $description = Access::text($description, 16000);
+        $saved = Access::transaction(function () use ($id, $expected_ref, $action, $line_id, $expected_seconds, $description, $start, $minutes, $user): int {
+            $f = $this->editableIntervention($id, $expected_ref);
+            if ($action === 'add' && $line_id === null && $expected_seconds === null) {
+                return $f->addline($user, $id, $description, $start, $minutes * 60);
+            }
+            if ($action !== 'update' || $line_id === null || $expected_seconds === null) {
+                throw new ToolCallException('Préciser add sans identifiant ou update avec ligne et durée à confirmer.');
+            }
+            $line = $this->interventionLine($id, $line_id, $expected_seconds);
+            $line->date = $start;
+            $line->desc = $description;
+            $line->duration = $minutes * 60;
+            return $line->update($user) < 0 ? -1 : $line_id;
+        });
+        return ['id' => $id, 'line_id' => $saved, 'seconds' => $minutes * 60];
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'intervention_remove_line', description: 'Retirer une ligne ordinaire du brouillon après confirmation de la référence et de la durée de ligne en secondes.')]
+    public function removeLine(int $id, string $expected_ref, int $line_id, int $expected_seconds): array
+    {
+        global $user;
+        Access::transaction(function () use ($id, $expected_ref, $line_id, $expected_seconds, $user): int {
+            $this->editableIntervention($id, $expected_ref);
+            $line = $this->interventionLine($id, $line_id, $expected_seconds);
+            return $line->deleteLine($user) < 0 ? -1 : $line_id;
+        });
+        return ['id' => $id, 'line_id' => $line_id, 'deleted' => true];
+    }
+
+    /** @return array<string,mixed> */
+    private function transition(int $id, string $ref, int $seconds, bool $closing): array
+    {
+        global $user;
+        if (!$closing && getDolGlobalString('MAIN_USE_ADVANCED_PERMS')) {
+            Access::check('ficheinter', 'ficheinter_advance', 'validate');
+        }
+        Access::transaction(function () use ($id, $ref, $seconds, $closing, $user): int {
+            $f = $this->editableIntervention($id, $ref, $closing);
+            if ((int) $f->duration !== Access::id($seconds)) {
+                throw new ToolCallException('Durée de la fiche à vérifier.');
+            }
+            Access::one('SELECT fk_fichinter FROM '.MAIN_DB_PREFIX.'fichinterdet WHERE fk_fichinter = '.$id
+                .' GROUP BY fk_fichinter HAVING SUM(duree) = '.$seconds);
+            return $closing ? $f->setClose($user) : $f->setValid($user);
+        });
+        return $this->intervention($id);
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'intervention_validate', description: 'Valider le brouillon de fiche après confirmation de sa référence et de la durée totale en secondes. Relire le numéro définitif.')]
+    public function validateIntervention(int $id, string $expected_ref, int $expected_seconds): array
+    {
+        return $this->transition($id, $expected_ref, $expected_seconds, false);
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'intervention_close', description: 'Clôturer la fiche validée après confirmation de la référence définitive et de la durée totale en secondes. Ne génère pas de facture.')]
+    public function closeIntervention(int $id, string $expected_ref, int $expected_seconds): array
+    {
+        return $this->transition($id, $expected_ref, $expected_seconds, true);
+    }
+
+    private function externalContacts(string $element, int $id, int $party): string
+    {
+        Access::check('societe', 'contact', 'lire');
+        Access::party($party);
+        return 'SELECT ec.rowid AS link_id, c.rowid AS contact_id, tc.code AS role_code'
+            .' FROM '.MAIN_DB_PREFIX.'element_contact ec JOIN '.MAIN_DB_PREFIX.'c_type_contact tc ON tc.rowid = ec.fk_c_type_contact'
+            .' JOIN '.MAIN_DB_PREFIX.'socpeople c ON c.rowid = ec.fk_socpeople AND c.entity IN ('.getEntity('contact').')'
+            ." WHERE tc.source = 'external' AND tc.element = '".$element."' AND ec.statut = 4"
+            .' AND c.priv = 0 AND c.fk_soc = '.$party.' AND ec.element_id = '.$id;
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'ticket_contacts', description: 'Lister les contacts externes non privés du tiers associés au ticket avec leurs rôles et identifiants de lien.')]
+    public function ticketContacts(int $id, int $limit = 25, int $offset = 0): array
+    {
+        $party = $this->ticket($id)['thirdparty_id'];
+        if (!is_numeric($party)) {
+            throw new ToolCallException('Ticket sans tiers.');
+        }
+        return Access::rows($this->externalContacts('ticket', $id, (int) $party).' ORDER BY ec.rowid', $limit, $offset);
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'intervention_contacts', description: 'Lister les contacts externes non privés du tiers associés à la fiche avec rôles et identifiants de lien.')]
+    public function interventionContacts(int $id, int $limit = 25, int $offset = 0): array
+    {
+        $party = $this->intervention($id, 1)['thirdparty_id'];
+        if (!is_numeric($party)) {
+            throw new ToolCallException('Fiche sans tiers.');
+        }
+        return Access::rows($this->externalContacts('fichinter', $id, (int) $party).' ORDER BY ec.rowid', $limit, $offset);
+    }
+
+    private function changeContact(\Ticket|\Fichinter $object, int $contactId, string $role, ?int $removeId): int
+    {
+        $ticket = $object instanceof \Ticket;
+        $element = $ticket ? 'ticket' : 'fichinter';
+        if (!in_array($role, $ticket ? ['SUPPORTCLI', 'CONTRIBUTOR'] : ['CUSTOMER', 'BILLING'], true)) {
+            throw new ToolCallException('Rôle externe invalide.');
+        }
+        $party = (int) $object->socid;
+        $existing = $this->externalContacts($element, (int) $object->id, $party)
+            ." AND tc.code = '".$role."' AND c.rowid = ".Access::id($contactId);
+        if ($removeId !== null) {
+            Access::one($existing.' AND ec.rowid = '.Access::id($removeId));
+            return $object->delete_contact($removeId);
+        }
+        $contact = 'SELECT rowid FROM '.MAIN_DB_PREFIX.'socpeople WHERE rowid = '.$contactId.' AND fk_soc = '.$party
+            .' AND statut = 1 AND priv = 0 AND entity IN ('.getEntity('contact').')';
+        if (!Access::rows($contact, 1, 0, true)['count']) {
+            throw new ToolCallException('Contact actif et non privé du même tiers requis.');
+        }
+        Access::one('SELECT rowid FROM '.MAIN_DB_PREFIX."c_type_contact WHERE source = 'external' AND element = '".$element."'"
+            ." AND code = '".$role."' AND active = 1");
+        return $object->add_contact($contactId, $role, 'external');
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'ticket_contact', description: 'Lier un contact du tiers au ticket ouvert (SUPPORTCLI ou CONTRIBUTOR). Peut modifier les futurs destinataires. Pour retirer, préciser remove_link_id obtenu via ticket_contacts.')]
+    public function ticketContact(int $id, string $expected_ref, int $contact_id, string $role, ?int $remove_link_id = null): array
+    {
+        Access::transaction(function () use ($id, $expected_ref, $contact_id, $role, $remove_link_id): int {
+            $ticket = $this->editableTicket($id, true);
+            if ($ticket->ref !== $expected_ref) {
+                throw new ToolCallException('Vérifier la référence du ticket.');
+            }
+            return $this->changeContact($ticket, $contact_id, $role, $remove_link_id);
+        });
+        return ['id' => $id, 'contact_id' => $contact_id, 'role' => $role, 'linked' => $remove_link_id === null];
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'intervention_contact', description: 'Lier un contact du tiers à la fiche en brouillon (CUSTOMER ou BILLING). Pour retirer, préciser remove_link_id obtenu via intervention_contacts.')]
+    public function interventionContact(int $id, string $expected_ref, int $contact_id, string $role, ?int $remove_link_id = null): array
+    {
+        Access::transaction(function () use ($id, $expected_ref, $contact_id, $role, $remove_link_id): int {
+            $f = $this->editableIntervention($id, $expected_ref);
+            return $this->changeContact($f, $contact_id, $role, $remove_link_id);
+        });
+        return ['id' => $id, 'contact_id' => $contact_id, 'role' => $role, 'linked' => $remove_link_id === null];
     }
 
     private function agendaScope(): string

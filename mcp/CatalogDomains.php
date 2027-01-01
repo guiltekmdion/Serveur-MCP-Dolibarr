@@ -45,6 +45,7 @@ final class CatalogDomains
             'thirdparty_outstanding' => ['crm', 'sales'],
             'thirdparty_categories', 'thirdparty_category_set' => ['crm', 'reference'],
             'thirdparty_representatives', 'thirdparty_representative_set' => ['crm', 'people'],
+            'ticket_contacts', 'ticket_contact', 'intervention_contacts', 'intervention_contact' => ['support', 'crm'],
             'customer_brief' => ['crm', 'sales', 'support'],
             'payment_calendar' => ['sales', 'purchases'],
             default => match (explode('_', $name, 2)[0]) {

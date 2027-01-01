@@ -313,4 +313,138 @@ final class ProjectTools
         Access::transaction(fn (): int => $p->update($user));
         return $this->get($id);
     }
+
+    private function readableTask(int $id): void
+    {
+        Access::check('projet', 'lire');
+        $task = Access::one('SELECT t.fk_projet FROM '.MAIN_DB_PREFIX.'projet_task t'
+            .' JOIN '.MAIN_DB_PREFIX.'projet p ON p.rowid = t.fk_projet AND p.entity = t.entity'
+            .' WHERE t.rowid = '.Access::id($id).' AND '.$this->scope());
+        if (!is_numeric($task['fk_projet'])) {
+            throw new ToolCallException('Projet inaccessible.');
+        }
+        $this->project((int) $task['fk_projet']);
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'task_roles', description: 'Lister les utilisateurs internes affectés à une tâche et leurs rôles Dolibarr.')]
+    public function taskRoles(int $id, int $limit = 25, int $offset = 0): array
+    {
+        Access::check('user', 'user', 'lire');
+        $this->readableTask($id);
+        return Access::rows('SELECT ec.rowid AS link_id, u.rowid AS user_id, tc.code AS role_code'
+            .' FROM '.MAIN_DB_PREFIX.'element_contact ec JOIN '.MAIN_DB_PREFIX.'c_type_contact tc ON tc.rowid = ec.fk_c_type_contact'
+            .' JOIN '.MAIN_DB_PREFIX.'user u ON u.rowid = ec.fk_socpeople AND COALESCE(u.fk_soc,0) = 0 AND u.entity IN ('.getEntity('user').')'
+            ." WHERE tc.source = 'internal' AND tc.element = 'project_task' AND ec.statut = 4"
+            .' AND ec.element_id = '.$id.' ORDER BY ec.rowid', $limit, $offset);
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'task_assign', description: 'Affecter à la tâche un membre actif du projet ouvert. Rôle TASKCONTRIBUTOR ou TASKEXECUTIVE. Pour retirer ce rôle, préciser remove_link_id lu via task_roles.')]
+    public function assignTask(int $id, int $user_id, string $role = 'TASKCONTRIBUTOR', ?int $remove_link_id = null): array
+    {
+        Access::check('user', 'user', 'lire');
+        if (!in_array($role, ['TASKEXECUTIVE', 'TASKCONTRIBUTOR'], true)) {
+            throw new ToolCallException('Rôle de tâche invalide.');
+        }
+        Access::transaction(function () use ($id, $user_id, $role, $remove_link_id): int {
+            $task = $this->task($id);
+            $sql = ' FROM '.MAIN_DB_PREFIX.'element_contact ec JOIN '.MAIN_DB_PREFIX.'c_type_contact tc ON tc.rowid = ec.fk_c_type_contact'
+                .' JOIN '.MAIN_DB_PREFIX.'user u ON u.rowid = ec.fk_socpeople AND COALESCE(u.fk_soc,0) = 0 AND u.entity IN ('.getEntity('user').')'
+                ." WHERE tc.source = 'internal' AND ec.statut = 4 AND u.rowid = ".Access::id($user_id);
+            $existing = "SELECT ec.rowid".$sql." AND tc.element = 'project_task' AND tc.code = '".$role."' AND ec.element_id = ".$id;
+            if ($remove_link_id !== null) {
+                Access::one($existing.' AND ec.rowid = '.Access::id($remove_link_id));
+                return $task->delete_contact($remove_link_id);
+            }
+            Access::one("SELECT u.rowid".$sql." AND tc.element = 'project' AND u.statut = 1 AND ec.element_id = ".((int) $task->fk_project));
+            if (Access::rows($existing, 1)['count'] > 0) {
+                throw new ToolCallException('Rôle déjà attribué.');
+            }
+            return $task->add_contact($user_id, $role, 'internal');
+        });
+        return ['id' => $id, 'user_id' => $user_id, 'role' => $role, 'assigned' => $remove_link_id === null];
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'task_time_list', description: 'Lister mes temps sur une tâche en secondes et dates AAAA-MM-JJ. mine_only=false requiert la lecture de tous les projets et utilisateurs. linked indique un lien de facturation ou d’intervention.')]
+    public function times(int $id, bool $mine_only = true, ?string $from = null, ?string $to = null, int $limit = 25, int $offset = 0): array
+    {
+        global $user;
+        $this->readableTask($id);
+        $sql = 'SELECT rowid AS time_id, fk_user AS user_id, element_date AS work_date, element_duration AS seconds, note,'
+            .' CASE WHEN COALESCE(invoice_id,0) <> 0 OR COALESCE(invoice_line_id,0) <> 0 OR COALESCE(intervention_id,0) <> 0'
+            .' OR COALESCE(intervention_line_id,0) <> 0 THEN 1 ELSE 0 END AS linked'
+            .' FROM '.MAIN_DB_PREFIX."element_time WHERE elementtype = 'task' AND fk_element = ".$id;
+        if ($mine_only) {
+            $sql .= ' AND fk_user = '.((int) $user->id);
+        } else {
+            Access::check('projet', 'all', 'lire');
+            Access::check('user', 'user', 'lire');
+        }
+        if ($from !== null) {
+            Access::date($from);
+            $sql .= " AND element_date >= '".$from."'";
+        }
+        if ($to !== null) {
+            Access::date($to);
+            if ($from !== null && $to < $from) {
+                throw new ToolCallException('Période inversée.');
+            }
+            $sql .= " AND element_date <= '".$to."'";
+        }
+        return Access::rows($sql.' ORDER BY element_date DESC, rowid DESC', $limit, $offset);
+    }
+
+    /** Vérifier le rattachement avant fetchTimeSpent, qui remplace l’identifiant de la tâche. */
+    private function myTime(int $taskId, int $timeId, string $date, int $seconds): \Task
+    {
+        global $user;
+        Access::check('projet', 'time');
+        Access::date($date);
+        $task = $this->task($taskId);
+        $sql = 'SELECT e.rowid FROM '.MAIN_DB_PREFIX.'element_time e JOIN '.MAIN_DB_PREFIX.'projet_task t ON t.rowid = e.fk_element'
+            ." WHERE e.elementtype = 'task' AND e.rowid = ".Access::id($timeId).' AND t.rowid = '.$taskId
+            .' AND e.fk_user = '.((int) $user->id).' AND '.$this->assigned('t.rowid', 'project_task')
+            ." AND e.element_date = '".$date."' AND e.element_duration = ".Access::id($seconds)
+            .' AND COALESCE(e.invoice_id,0) = 0 AND COALESCE(e.invoice_line_id,0) = 0'
+            .' AND COALESCE(e.intervention_id,0) = 0 AND COALESCE(e.intervention_line_id,0) = 0';
+        if (!Access::rows($sql, 1, 0, true)['count'] || $task->fetchTimeSpent($timeId) <= 0
+            || (int) $task->id !== $taskId || (int) $task->timespent_fk_user !== (int) $user->id) {
+            throw new ToolCallException('Temps inaccessible, modifié, lié à une facture ou à une intervention.');
+        }
+        return $task;
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'task_time_update', description: 'Corriger la durée de mon temps non lié sur une tâche affectée. Confirmer la date AAAA-MM-JJ et les secondes actuelles. La note est conservée si omise.')]
+    public function editTime(int $id, int $time_id, string $expected_date, int $expected_seconds, int $minutes, ?string $note = null): array
+    {
+        global $user;
+        if ($minutes < 1 || $minutes > 1440) {
+            throw new ToolCallException('Durée attendue entre 1 et 1440 minutes.');
+        }
+        Access::transaction(function () use ($id, $time_id, $expected_date, $expected_seconds, $minutes, $note, $user): int {
+            $t = $this->myTime($id, $time_id, $expected_date, $expected_seconds);
+            $t->timespent_old_duration = $t->timespent_duration;
+            $t->timespent_duration = $minutes * 60;
+            if ($note !== null) {
+                $t->timespent_note = $note === '' ? '' : Access::text($note, 16000);
+            }
+            return $t->updateTimeSpent($user);
+        });
+        return ['task_id' => $id, 'time_id' => $time_id, 'minutes' => $minutes];
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'task_time_delete', description: 'Supprimer mon temps non lié sur une tâche affectée. Confirmer la date AAAA-MM-JJ et la durée actuelle en secondes.')]
+    public function deleteTime(int $id, int $time_id, string $expected_date, int $expected_seconds): array
+    {
+        global $user;
+        Access::check('projet', 'supprimer');
+        Access::transaction(function () use ($id, $time_id, $expected_date, $expected_seconds, $user): int {
+            return $this->myTime($id, $time_id, $expected_date, $expected_seconds)->delTimeSpent($user);
+        });
+        return ['task_id' => $id, 'time_id' => $time_id, 'deleted' => true];
+    }
 }
