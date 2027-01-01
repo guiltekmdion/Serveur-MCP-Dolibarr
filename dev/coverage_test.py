@@ -45,9 +45,15 @@ def references():
 def deletions(token):
     party = call("thirdparty_create", name="Suppression " + token)["id"]
     assert call("thirdparty_get", id=party)["name"] == "Suppression " + token
-    assert call("thirdparty_delete", id=party)["deleted"]
+    if args.compact:
+        integration.invalid_call("dolibarr_write", name="thirdparty_delete", arguments={"id": party})
+    else:
+        integration.invalid_call("thirdparty_delete", id=party)
+    call("thirdparty_delete", id=party, confirm_name="Autre " + token, reject=True)
+    assert call("thirdparty_get", id=party)["name"] == "Suppression " + token
+    assert call("thirdparty_delete", id=party, confirm_name="Suppression " + token)["deleted"]
     call("thirdparty_get", id=party, reject=True)
-    call("thirdparty_delete", id=party, reject=True)
+    call("thirdparty_delete", id=party, confirm_name="Suppression " + token, reject=True)
     product = call("product_create", ref=token, label="Suppression", price_ht=1, vat_rate=20)["id"]
     call("product_delete", id=product, confirm_ref=token + "-autre", reject=True)
     assert int(call("product_list", query=token)["rows"][0]["id"]) == product

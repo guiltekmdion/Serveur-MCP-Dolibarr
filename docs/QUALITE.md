@@ -15,3 +15,20 @@ Les deux modes utilisent les mêmes paramètres et les mêmes contrôles métier
 La recherche travaille sur les opérations déjà autorisées. La consultation, la recherche et la description ne déclenchent aucune écriture. Si les mots employés ne donnent pas le résultat souhaité, essayer le nom exact, une formulation plus courte ou consulter `dolibarr_help`.
 
 Exécuter `php dev/catalog_test.php /chemin/htdocs` pour contrôler les profils simulés, les schémas, les 198 noms et les 62 formulations françaises et anglaises. Les tests HTTP vérifient en complément les erreurs de saisie et les transitions métier sur une démo locale.
+
+## 1.17 — Écritures et confirmations
+
+Pour supprimer un tiers, afficher le nom lu par `thirdparty_get` et son identifiant, demander confirmation, puis transmettre `id` et `confirm_name` à `thirdparty_delete`. Le serveur relit le tiers sous verrou dans le périmètre autorisé. Un renommage entre la lecture et la suppression interrompt l’opération. Le nom vérifie la cible. Le client reste chargé de recueillir l’accord humain.
+
+<a id="reprise"></a>
+### Reprendre après une coupure
+
+Pour chaque écriture, générer un UUID par intention côté client. Envoyer la même valeur en cas de retransmission, dans l’en-tête HTTP `Idempotency-Key` ou dans `params._meta["guiltek.fr/idempotencyKey"]`. En compact, placer la métadonnée sur `dolibarr_write`. Les valeurs doivent coïncider si les deux sont fournies. Format accepté de 16 à 128 caractères ASCII parmi lettres, chiffres et `._:-`.
+
+Le serveur réserve la clé pendant 24 heures par entité et utilisateur avant l’appel métier. Chaque nouvelle utilisation est bloquée, même avec d’autres arguments ou si l’exécution initiale est incertaine. Le client doit alors relire les pièces ou le journal. Ne jamais produire de nouvelle clé pour contourner ce refus. Après un refus métier certain, corriger la demande et obtenir un nouvel accord avant une nouvelle intention. Les lectures ne consomment aucune clé.
+
+Les clients qui omettent la clé conservent les contrôles métier propres à chaque outil. L’envoi d’une relance comporte en plus un délai de cinq minutes par entité et devis, commun aux utilisateurs, même sans clé. Une erreur de transport peut survenir après émission et maintient ce délai.
+
+Le dossier `DOL_DATA_ROOT/mcpserver/requests` conserve uniquement des marqueurs horodatés à nom haché. Les marqueurs expirés peuvent être réutilisés dès l’échéance et leur purge est opportuniste. En environnement multi-serveurs, partager ce dossier avec des verrous de fichiers fiables. Le vider suspend la protection des demandes déjà enregistrées. Aucun résultat métier n’est servi depuis ce dossier.
+
+Exécuter `python3 dev/write_guard_test.py --write-demo` sur la démo locale. Ajouter `--compact` si ce mode est actif.

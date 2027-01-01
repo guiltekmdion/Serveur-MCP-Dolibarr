@@ -34,10 +34,10 @@ class ThirdPartyTools
         }
     }
 
-    private function loadParty(int $id): \Societe
+    private function loadParty(int $id, bool $forUpdate = false): \Societe
     {
         global $db;
-        Access::party($id);
+        Access::party($id, $forUpdate);
         $obj = new \Societe($db);
         if ($obj->fetch($id) <= 0) {
             throw new ToolCallException('Objet introuvable ou accès refusé.');
@@ -224,17 +224,22 @@ class ThirdPartyTools
      * @param int $id Identifiant du tiers
      * @return array<string, mixed> Statut
      */
-    #[McpTool(name: 'thirdparty_delete', description: 'Supprimer un tiers après accord explicite de l’utilisateur.')]
-    public function delete(int $id): array
+    #[McpTool(name: 'thirdparty_delete', description: 'Supprimer un tiers après accord explicite sur son identifiant et son nom exact (confirm_name).')]
+    public function delete(int $id, string $confirm_name): array
     {
         global $user;
         $this->requireRight('societe', 'supprimer');
 
-        $obj = $this->loadParty($id);
-
-        if ($obj->delete($id, $user) <= 0) {
-            throw new ToolCallException('Echec suppression.');
-        }
+        Access::transaction(function () use ($id, $confirm_name, $user): int {
+            $obj = $this->loadParty($id, forUpdate: true);
+            if ($confirm_name === '' || $obj->name !== $confirm_name) {
+                throw new ToolCallException('Relire le tiers et confirmer son nom exact avant suppression.');
+            }
+            if ($obj->delete($id, $user) <= 0) {
+                throw new ToolCallException('Échec de la suppression.');
+            }
+            return $id;
+        });
         return array('id' => (int) $id, 'deleted' => true);
     }
 }

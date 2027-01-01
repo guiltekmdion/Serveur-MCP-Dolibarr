@@ -1,14 +1,14 @@
-# Serveur MCP pour Dolibarr · 1.16.0
+# Serveur MCP pour Dolibarr · 1.17.0
 
 Module PHP natif pour interroger et piloter Dolibarr depuis un client [MCP](https://modelcontextprotocol.io/). Le serveur utilise les classes métier de l’ERP et le [SDK PHP officiel](https://github.com/modelcontextprotocol/php-sdk). Il n’embarque ni agent autonome ni service Node.
 
 **[Mode compact](#mode-compact)** · **[Recette du socle 1.7](docs/RECETTE-1.7.md)** · **[Connexion OAuth](docs/OAUTH.md)** · **[Opérations avancées et limites de l’API](docs/API-24.md)** · **[Catalogue des 198 outils](docs/CATALOGUE.md)** · **[Audit des 50 cas](docs/AUDIT-MCP.md)** · **[Démo et tests](https://github.com/guiltekmdion/Serveur-MCP-Dolibarr/tree/main/demo)**
 
-Dernières versions · [1.16](docs/QUALITE.md) · [1.15](docs/V115.md) · [1.14](docs/V114.md) · [1.13](docs/V113.md) · [1.12](docs/V112.md) · [1.11](docs/V111.md) · [1.10](docs/V110.md) · [1.9](docs/V19.md) · [1.8](docs/V18.md)
+Dernières versions · [Qualité 1.16 à 1.17](docs/QUALITE.md) · [1.15](docs/V115.md) · [1.14](docs/V114.md) · [1.13](docs/V113.md) · [1.12](docs/V112.md) · [1.11](docs/V111.md) · [1.10](docs/V110.md) · [1.9](docs/V19.md) · [1.8](docs/V18.md)
 
 ## Installation et mise à jour
 
-La version 1.16 requiert **Dolibarr 24.0 ou ultérieur et PHP 8.2 ou ultérieur**. La recette est réalisée sur Dolibarr 24.0.4. Pour une installation depuis les sources, utiliser Composer 2.
+La version 1.17 requiert **Dolibarr 24.0 ou ultérieur et PHP 8.2 ou ultérieur**. La recette est réalisée sur Dolibarr 24.0.4. Pour une installation depuis les sources, utiliser Composer 2.
 
 ```bash
 cd htdocs/custom
@@ -20,13 +20,15 @@ composer check-platform-reqs --no-dev
 
 Pour une mise à jour, remplacer les fichiers du module puis exécuter les deux commandes Composer dans son répertoire. Reconnecter les clients pour rafraîchir le catalogue. Le SDK 0.10 prend en charge les sessions MCP 2025-11-25 et les requêtes autonomes 2026-07-28.
 
-Pour fabriquer le paquet installable depuis les sources, lancer `bash dev/package.sh /tmp/distribution` avec Composer, zip et unzip. L’archive `module_mcpserver-1.16.0.zip` contient les dépendances de production. Installer cette archive dans Dolibarr via **Configuration → Modules/Applications → Déployer/Installer un module externe**.
+Pour fabriquer le paquet installable depuis les sources, lancer `bash dev/package.sh /tmp/distribution` avec Composer, zip et unzip. L’archive `module_mcpserver-1.17.0.zip` contient les dépendances de production. Installer cette archive dans Dolibarr via **Configuration → Modules/Applications → Déployer/Installer un module externe**.
 
 1. Activer **API REST**, **Serveur MCP** et les modules métier nécessaires.
 2. Attribuer **Accéder au serveur MCP** et les droits métier utiles à chaque utilisateur. Réserver les comptes d’automatisation à leur usage.
 3. Dans les réglages de **Serveur MCP**, sélectionner les domaines utiles et activer le point d’accès. Commencer en lecture seule.
 4. Connecter un client compatible Streamable HTTP à `https://<hôte>/custom/mcpserver/mcp/server.php`. Ajouter le préfixe de l’installation avant `/custom` si nécessaire. Choisir l’une des deux méthodes de connexion ci-dessous.
 5. Contrôler `server_info`, puis `thirdparty_list` avec `{"limit": 5}` si le domaine des tiers est activé. Vérifier les droits avec un compte restreint avant d’ouvrir les écritures.
+
+**À partir de la 1.17**, `thirdparty_delete` demande aussi `confirm_name`. Actualiser les schémas côté client. Pour protéger chaque écriture contre une répétition, transmettre une clé unique par intention. Voir les [précautions de reprise](docs/QUALITE.md#reprise).
 
 **Mise à jour vers la 1.15** — Les nouvelles opérations suivent les domaines déjà activés et les droits des comptes. Avant la reconnexion, réexaminer les autorisations, en particulier les fusions, règlements et approbations. Pour les congés, vérifier que l’extension PHP calendar est disponible. La [recette complète](docs/V115.md) nécessite une base jetable.
 
@@ -93,11 +95,11 @@ Dans **Serveur MCP → Réglages**, cocher les domaines utiles à l’entité pu
 
 | Sélection de référence | Outils | Octets de la réponse JSON-RPC `tools/list` |
 |---|---:|---:|
-| Tous les domaines | 198 | 110 508 |
+| Tous les domaines | 198 | 110 586 |
 | Compact, tous les domaines | 6 | 2 834 |
-| Tiers et contacts | 13 | 6 826 |
+| Tiers et contacts | 13 | 6 904 |
 | Tiers et contacts sans droit de modification | 6 | 2 452 |
-| Tiers et ventes | 59 | 34 466 |
+| Tiers et ventes | 59 | 34 544 |
 | Socle seul | 2 | 934 |
 | Tous les domaines, OAuth en lecture seule | 93 | 44 762 |
 | Compact, OAuth lecture seule | 5 | 2 306 |
