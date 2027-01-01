@@ -56,7 +56,7 @@ function verify(bool $ok, string $message): void
 function requestCatalog(string $method, array $params = []): string
 {
     $builder = Server::builder()->setServerInfo('Dolibarr MCP', Access::VERSION, 'Acces MCP natif aux donnees Dolibarr')
-        ->setPaginationLimit(125);
+        ->setPaginationLimit(256);
     (new ToolRegistry())->register($builder);
     $headers = ['Content-Type' => 'application/json', 'Accept' => 'application/json, text/event-stream',
         'Mcp-Method' => $method, 'MCP-Protocol-Version' => '2026-07-28'];

@@ -21,7 +21,7 @@ module="$stage/mcpserver"
 
 # Partir d’un répertoire vide et ne copier que les sources distribuées.
 # Ne jamais reprendre le vendor local, les sessions, la démo ou les fichiers de configuration.
-for file in LICENSE README.md docs/{OAUTH,CATALOGUE,API-24,AUDIT-MCP,RECETTE-1.7}.md composer.json composer.lock "$descriptor" admin/*.php lib/*.php \
+for file in LICENSE README.md docs/{OAUTH,CATALOGUE,API-24,AUDIT-MCP,RECETTE-1.7}.md docs/V1*.md composer.json composer.lock "$descriptor" admin/*.php lib/*.php \
     langs/*/mcp*.lang mcp/*.php mcp/Tools/*Tools.php mcp/OAuth/*.php oauth/*.php sql/llx_mcpserver*.sql; do
     if [[ ! -f $file || -L $file ]]; then
         echo "Source manquante ou lien symbolique refusé pour $file" >&2
