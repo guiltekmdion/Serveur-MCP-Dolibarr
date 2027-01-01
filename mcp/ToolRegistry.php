@@ -20,6 +20,7 @@ final class ToolRegistry implements ReferenceHandlerInterface
         'supplier_price_list', 'supplier_price_history', 'supplier_request_list', 'supplier_request_get',
         'supplier_reception_list', 'supplier_reception_get', 'supplier_invoice_payments', 'supplier_order_methods',
         'invoice_credit_list', 'invoice_payment_list', 'invoice_template_list', 'bank_entry_list',
+        'project_opportunity_stages', 'thirdparty_outstanding', 'thirdparty_categories', 'thirdparty_representatives',
         'product_sell_price', 'supplier_get', 'document_download', 'accounting_entry_list',
         'server_info', 'user_list', 'thirdparty_list', 'thirdparty_get', 'contact_list', 'contact_get',
         'product_list', 'product_get', 'warehouse_list', 'warehouse_get', 'stock_list', 'stock_movement_list',
@@ -54,6 +55,18 @@ final class ToolRegistry implements ReferenceHandlerInterface
         }
         if ($name === 'dolibarr_help') {
             return true;
+        }
+        if (str_starts_with($name, 'project_opportunity_') && !getDolGlobalInt('PROJECT_USE_OPPORTUNITIES')) {
+            return false;
+        }
+        if ($name === 'thirdparty_outstanding') {
+            return Access::can('societe', 'lire') && Access::can('propal', 'lire') && Access::can('commande', 'lire') && Access::can('facture', 'lire');
+        }
+        if (in_array($name, ['thirdparty_representatives', 'thirdparty_representative_set'], true) && !Access::can('user', 'user', 'lire')) {
+            return false;
+        }
+        if (in_array($name, ['thirdparty_categories', 'thirdparty_category_set'], true) && !Access::can('categorie', 'lire')) {
+            return false;
         }
         if ($name === 'shipment_billing_preview' || $name === 'invoice_from_shipment') {
             return getDolGlobalString('WORKFLOW_BILL_ON_SHIPMENT') !== '0'
@@ -151,8 +164,15 @@ final class ToolRegistry implements ReferenceHandlerInterface
     /** Filtre les droits d’écriture déjà connus sans ouvrir la pièce. Les contrôles métier restent obligatoires. */
     private static function canModify(string $name): bool
     {
+        global $user;
         $advanced = (bool) getDolGlobalString('MAIN_USE_ADVANCED_PERMS');
         return match ($name) {
+            'thirdparty_merge' => !empty($user->admin) && Access::can('societe', 'creer') && Access::can('societe', 'supprimer') && Access::can('societe', 'client', 'voir'),
+            'thirdparty_representative_set' => Access::can('societe', 'creer') && Access::can('societe', 'client', 'voir'),
+            'thirdparty_category_set' => Access::can('societe', 'creer') && Access::can('categorie', 'creer'),
+            'project_opportunity_update' => Access::can('projet', 'creer'),
+            'agenda_delete' => Access::can('agenda', 'myactions', 'delete'),
+            'agenda_update' => Access::can('agenda', 'myactions', 'create'),
             'thirdparty_create', 'thirdparty_update' => Access::can('societe', 'creer'),
             'thirdparty_delete' => Access::can('societe', 'supprimer'),
             'contact_create', 'contact_update' => Access::can('societe', 'contact', 'creer'),

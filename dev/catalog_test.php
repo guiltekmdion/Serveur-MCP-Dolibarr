@@ -23,6 +23,7 @@ if (!is_file(DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php')) {
 
 final class User
 {
+    public int $admin = 1;
     public int $id = 1;
     public int $socid = 0;
     public array $denied = [];
@@ -34,7 +35,7 @@ final class User
 
 $user = new User();
 $conf = (object) ['entity' => 1];
-$settings = ['MCPSERVER_READONLY' => '0', 'MCPSERVER_ALLOW_EMAIL' => '1',
+$settings = ['PROJECT_USE_OPPORTUNITIES' => '1', 'MCPSERVER_READONLY' => '0', 'MCPSERVER_ALLOW_EMAIL' => '1',
     'MCPSERVER_ALLOW_UPLOAD' => '1', 'MCPSERVER_ALLOW_DOWNLOAD' => '1',
     'SUBTOTAL_TITLE_PROPAL' => '1', 'SUBTOTAL_PROPAL' => '1'];
 
@@ -107,7 +108,7 @@ $settings['MCPSERVER_DOMAINS'] = 'all';
 verify(CatalogDomains::selected() === array_keys(CatalogDomains::LABELS), 'Sélection complète incorrecte');
 $settings['MCPSERVER_DOMAINS'] = 'crm';
 $crm = catalog('Tiers et contacts');
-verify(count($crm) === 12 && isset($crm['thirdparty_get'], $crm['contact_create'], $crm['server_info'], $crm['dolibarr_help']), 'Profil CRM incorrect');
+verify(count($crm) === 13 && isset($crm['thirdparty_get'], $crm['contact_create'], $crm['server_info'], $crm['dolibarr_help']), 'Profil CRM incorrect');
 rejectCall('invoice_list');
 $user->denied = ['societe.creer.', 'societe.supprimer.', 'societe.contact.creer', 'societe.contact.supprimer'];
 verify(count(catalog('Tiers et contacts sans droit de modification')) === 6, 'Droits de modification ignorés');

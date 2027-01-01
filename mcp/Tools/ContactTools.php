@@ -12,7 +12,7 @@ final class ContactTools
     {
         global $user;
         Access::check('societe', 'contact', 'lire');
-        return "SELECT c.rowid AS id, c.fk_soc AS thirdparty_id, c.firstname, c.lastname, c.email, c.phone, c.phone_mobile, c.poste, c.statut"
+        return "SELECT c.rowid AS id, c.fk_soc AS thirdparty_id, c.firstname, c.lastname, c.email, c.phone, c.phone_mobile, c.address, c.zip, c.town, c.poste, c.statut"
             ." FROM ".MAIN_DB_PREFIX."socpeople c WHERE c.entity IN (".getEntity('contact').")"
             ." AND (c.priv = 0 OR c.fk_user_creat = ".((int) $user->id).")".Access::scope('c.fk_soc');
     }
@@ -71,13 +71,15 @@ final class ContactTools
     }
 
     /** @return array<string,int> */
-    #[McpTool(name: 'contact_update', description: 'Modifier les coordonnées professionnelles d’un contact.')]
-    public function update(int $id, ?string $email = null, ?string $phone = null, ?string $mobile = null): array
+    #[McpTool(name: 'contact_update', description: 'Modifier nom, prénom, fonction, adresse et coordonnées professionnelles d’un contact.')]
+    public function update(int $id, ?string $email = null, ?string $phone = null, ?string $mobile = null,
+        ?string $lastname = null, ?string $firstname = null, ?string $job = null, ?string $address = null, ?string $zip = null, ?string $town = null): array
     {
         global $user;
         Access::check('societe', 'contact', 'creer');
         $c = $this->load($id);
-        if ($email === null && $phone === null && $mobile === null) {
+        if ($email === null && $phone === null && $mobile === null && $lastname === null && $firstname === null && $job === null
+            && $address === null && $zip === null && $town === null) {
             throw new ToolCallException('Aucune modification.');
         }
         if ($email !== null) {
@@ -88,6 +90,24 @@ final class ContactTools
         }
         if ($mobile !== null) {
             $c->phone_mobile = Access::text($mobile, 30);
+        }
+        if ($lastname !== null) {
+            $c->lastname = Access::text($lastname, 50);
+        }
+        if ($firstname !== null) {
+            $c->firstname = Access::text($firstname, 50);
+        }
+        if ($job !== null) {
+            $c->poste = Access::text($job, 80);
+        }
+        if ($address !== null) {
+            $c->address = Access::text($address);
+        }
+        if ($zip !== null) {
+            $c->zip = Access::text($zip, 25);
+        }
+        if ($town !== null) {
+            $c->town = Access::text($town, 50);
         }
         if ($c->update($id, $user) <= 0) {
             throw new ToolCallException('Modification impossible.');

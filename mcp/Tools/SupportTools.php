@@ -240,4 +240,50 @@ final class SupportTools
         }
         return ['id' => (int) $id];
     }
+
+    private function appointmentForChange(int $id, string $expected, bool $delete): \ActionComm
+    {
+        global $db, $conf, $user;
+        Access::check('agenda', 'myactions', $delete ? 'delete' : 'create');
+        $this->event($id);
+        require_once DOL_DOCUMENT_ROOT.'/comm/action/class/actioncomm.class.php';
+        $event = new \ActionComm($db);
+        if ($event->fetch($id) <= 0 || (int) $event->entity !== (int) $conf->entity || (int) $event->userownerid !== (int) $user->id
+            || $event->type_code !== 'AC_RDV' || $event->label !== $expected || $event->fulldayevent || $event->fk_element) {
+            throw new ToolCallException('Rendez-vous personnel simple et libellé exact requis.');
+        }
+        $event->fetch_userassigned();
+        if (count($event->userassigned) > 1 || $event->socpeopleassigned || $event->otherassigned) {
+            throw new ToolCallException('Gérer les rendez-vous collectifs dans Dolibarr.');
+        }
+        return $event;
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'agenda_update', description: 'Replanifier mon rendez-vous individuel. Confirmer le libellé actuel, la date, l’heure locale HH:MM et la durée en minutes.')]
+    public function reschedule(int $id, string $expected_label, string $date, string $time, int $minutes, ?string $label = null, ?string $location = null): array
+    {
+        global $user;
+        $event = $this->appointmentForChange($id, $expected_label, false);
+        $event->datep = $this->startTime($date, $time, $minutes);
+        $event->datef = $event->datep + $minutes * 60;
+        if ($label !== null) {
+            $event->label = Access::text($label);
+        }
+        if ($location !== null) {
+            $event->location = Access::text($location, 128);
+        }
+        Access::transaction(fn (): int => $event->update($user));
+        return $this->event($id);
+    }
+
+    /** @return array<string,int> */
+    #[McpTool(name: 'agenda_delete', description: 'Supprimer mon rendez-vous individuel après accord explicite et confirmation du libellé exact.')]
+    public function cancel(int $id, string $expected_label): array
+    {
+        global $user;
+        $event = $this->appointmentForChange($id, $expected_label, true);
+        Access::transaction(fn (): int => $event->delete($user));
+        return ['deleted_id' => $id];
+    }
 }
