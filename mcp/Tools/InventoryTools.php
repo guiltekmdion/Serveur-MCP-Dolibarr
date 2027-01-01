@@ -4,27 +4,11 @@ namespace Dolibarr\McpServer\Tools;
 
 use Mcp\Server\Exception\ToolCallException;
 use Dolibarr\McpServer\Access;
+use Dolibarr\McpServer\Selection;
 use Mcp\Server\Capability\Attribute\McpTool;
 
 final class InventoryTools
 {
-    /** Filter products and services independently, including mixed catalogs. */
-    private function types(bool $withPrice = false): string
-    {
-        global $user;
-        $types = [];
-        foreach (['product', 'service'] as $type => $module) {
-            if (isModEnabled($module) && empty($user->socid) && $user->hasRight($module, 'lire')
-                && (!$withPrice || !getDolGlobalString('MAIN_USE_ADVANCED_PERMS') || $user->hasRight($module, $module.'_advance', 'read_prices'))) {
-                $types[] = $type;
-            }
-        }
-        if (!$types) {
-            throw new ToolCallException('Catalogue inaccessible.');
-        }
-        return "p.entity IN (".getEntity('product').") AND p.fk_product_type IN (".implode(',', $types).")";
-    }
-
     public static function barcodeAllowed(bool $write = false): bool
     {
         return isModEnabled('barcode') && getDolGlobalInt('BARCODE_USE_ON_PRODUCT') && (!getDolGlobalInt('MAIN_USE_ADVANCED_PERMS')
@@ -37,11 +21,11 @@ final class InventoryTools
             ." p.price_ttc, p.tva_tx AS vat_rate, p.tosell, p.tobuy, p.ref_ext"
             .(self::barcodeAllowed() ? ", p.barcode, p.fk_barcode_type AS barcode_type_id" : "")
             .($detail ? ", p.description, p.partnumber, p.tobatch AS batch_mode, p.price_base_type, p.weight, p.weight_units" : "")
-            ." FROM ".MAIN_DB_PREFIX."product p WHERE ".$this->types(true);
+            ." FROM ".MAIN_DB_PREFIX."product p WHERE ".Selection::productScope(true);
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'product_list', description: 'Chercher par référence, référence externe ou libellé. Filtre barcode exact si le module est actif. Type 0 produit ou 1 service.')]
+    #[McpTool(name: 'product_list', description: 'Chercher par référence, référence externe ou libellé. Filtre barcode exact si le module est actif. Type 0 produit ou 1 service. Vérifier selection.status et la référence exacte.')]
     public function products(?string $query = null, ?int $type = null, int $limit = 25, int $offset = 0, ?string $barcode = null): array
     {
         global $db;
@@ -59,7 +43,8 @@ final class InventoryTools
         if ($type !== null) {
             $sql .= " AND p.fk_product_type = ".$type;
         }
-        return Access::rows($sql." ORDER BY p.ref, p.rowid", $limit, $offset);
+        return Selection::page($sql." ORDER BY p.ref, p.rowid", $limit, $offset,
+            $query !== null || $barcode !== null ? 'la référence produit' : null);
     }
 
     /** @return array<string,mixed> */
@@ -312,7 +297,7 @@ final class InventoryTools
                 ." JOIN ".MAIN_DB_PREFIX."product_lot l ON l.fk_product = p.rowid AND l.batch = b.batch"
                 ." AND l.entity IN (".getEntity('productlot').") AND p.tobatch > 0";
         }
-        $sql .= " WHERE e.entity IN (".getEntity('stock').") AND ".$this->types();
+        $sql .= " WHERE e.entity IN (".getEntity('stock').") AND ".Selection::productScope();
         if ($product !== null) {
             $sql .= " AND p.rowid = ".Access::id($product);
         }
@@ -492,7 +477,7 @@ final class InventoryTools
     {
         Access::transaction(function () use ($id, $expected_ref, $label, $description, $ref_ext, $sell, $buy, $barcode, $barcode_type_id): int {
             global $db, $user, $conf;
-            $sql = 'SELECT p.rowid FROM '.MAIN_DB_PREFIX.'product p WHERE '.$this->types(true)
+            $sql = 'SELECT p.rowid FROM '.MAIN_DB_PREFIX.'product p WHERE '.Selection::productScope(true)
                 .' AND p.entity = '.(int) $conf->entity.' AND p.rowid = '.Access::id($id);
             if (!Access::rows($sql, 1, 0, true)['count'] || ($label ?? $description ?? $ref_ext ?? $sell ?? $buy ?? $barcode) === null
                 || ($barcode !== null) !== ($barcode_type_id !== null)) {

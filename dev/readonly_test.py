@@ -9,6 +9,7 @@ def main():
     if args.write_demo or not info["read_only"] or info["compact"] != args.compact or info["email_enabled"]:
         raise SystemExit("Démo en lecture seule, sans envoi et sans --write-demo requise.")
     visible = catalog()
+    assert "dolibarr_preview" not in visible
     assert visible and all(item["annotations"]["readOnlyHint"] for item in visible.values())
     docs = (Path(__file__).resolve().parents[1] / "docs" / "CATALOGUE.md").read_text(encoding="utf-8")
     writes = set(re.findall(r"^\| `([a-z0-9_]+)` \| Écriture \|", docs, re.M))

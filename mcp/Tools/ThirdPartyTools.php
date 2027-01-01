@@ -4,6 +4,7 @@ namespace Dolibarr\McpServer\Tools;
 
 use Mcp\Server\Exception\ToolCallException;
 use Dolibarr\McpServer\Access;
+use Dolibarr\McpServer\Selection;
 use Mcp\Server\Capability\Attribute\McpTool;
 
 require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
@@ -52,16 +53,12 @@ class ThirdPartyTools
      * @param int $offset Decalage de pagination
      * @return array<string, mixed> Liste des tiers
      */
-    #[McpTool(name: 'thirdparty_list', description: 'Lister ou rechercher les tiers par nom, e-mail, code ou SIREN (query).')]
+    #[McpTool(name: 'thirdparty_list', description: 'Lister ou rechercher les tiers par nom, e-mail, code ou SIREN (query). Vérifier selection.status avant de choisir un tiers.')]
     public function list(int $limit = 25, int $offset = 0, ?string $query = null): array
     {
-        global $db, $user;
         $this->requireRight('societe', 'lire');
 
-        if ($limit < 1 || $limit > 100 || $offset < 0) {
-            throw new ToolCallException('Pagination invalide.');
-        }
-        $sql = "SELECT rowid, nom, code_client, code_fournisseur, email, phone, town, status";
+        $sql = "SELECT rowid AS id, nom AS name, code_client AS customer_code, code_fournisseur AS supplier_code, email, phone, town, status";
         $sql .= " FROM ".MAIN_DB_PREFIX."societe";
         $sql .= " WHERE entity IN (".getEntity('societe').")";
         $sql .= Access::scope('rowid');
@@ -69,28 +66,16 @@ class ThirdPartyTools
             $like = Access::like($query);
             $sql .= " AND (nom LIKE $like OR email LIKE $like OR code_client LIKE $like OR code_fournisseur LIKE $like OR siren LIKE $like)";
         }
-        $sql .= " ORDER BY nom, rowid";
-        $sql .= $db->plimit((int) $limit, (int) $offset);
-
-        $resql = $db->query($sql);
-        if (!$resql) {
-            throw new ToolCallException('Lecture des tiers impossible.');
+        $page = Selection::page($sql." ORDER BY nom, rowid", $limit, $offset, $query !== null ? 'le code du tiers ou la ville' : null);
+        foreach ($page['rows'] as $i => $row) {
+            $status = $row['status'] ?? 0;
+            if (!is_numeric($row['id']) || !is_numeric($status)) {
+                throw new ToolCallException('Identifiant ou statut du tiers invalide.');
+            }
+            $page['rows'][$i]['id'] = (int) $row['id'];
+            $page['rows'][$i]['status'] = (int) $status;
         }
-        $rows = array();
-        while ($obj = $db->fetch_object($resql)) {
-            $rows[] = array(
-                'id' => (int) $obj->rowid,
-                'name' => $obj->nom,
-                'customer_code' => $obj->code_client,
-                'supplier_code' => $obj->code_fournisseur,
-                'email' => $obj->email,
-                'phone' => $obj->phone,
-                'town' => $obj->town,
-                'status' => (int) $obj->status,
-            );
-        }
-        $db->free($resql);
-        return array('count' => count($rows), 'rows' => $rows);
+        return $page;
     }
 
     /**

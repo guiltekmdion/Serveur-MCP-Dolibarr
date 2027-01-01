@@ -14,7 +14,7 @@ Les deux modes utilisent les mêmes paramètres et les mêmes contrôles métier
 
 La recherche travaille sur les opérations déjà autorisées. La consultation, la recherche et la description ne déclenchent aucune écriture. Si les mots employés ne donnent pas le résultat souhaité, essayer le nom exact, une formulation plus courte ou consulter `dolibarr_help`.
 
-Exécuter `php dev/catalog_test.php /chemin/htdocs` pour contrôler les profils simulés, les schémas, les 198 noms et les 62 formulations françaises et anglaises. Les tests HTTP vérifient en complément les erreurs de saisie et les transitions métier sur une démo locale.
+Exécuter `php dev/catalog_test.php /chemin/htdocs` pour contrôler les profils simulés, les schémas, les 199 noms et les 66 formulations françaises et anglaises. Les tests HTTP vérifient en complément les erreurs de saisie et les transitions métier sur une démo locale.
 
 ## 1.17 — Écritures et confirmations
 
@@ -49,7 +49,7 @@ Sur la démo MariaDB jetable, exécuter `python3 dev/shipment_billing_test.py --
 
 ## 1.19 — Automatiser les contrôles
 
-Depuis le module, installer les dépendances de `composer.lock` avec Composer 2. Exécuter `bash dev/check.sh /chemin/htdocs` pour contrôler la syntaxe des sources et des tests, les schémas avec le SDK, les profils d’accès, les requêtes en langage naturel et les paramètres documentés des 198 opérations. Ces contrôles se passent de base et d’identifiants.
+Depuis le module, installer les dépendances de `composer.lock` avec Composer 2. Exécuter `bash dev/check.sh /chemin/htdocs` pour contrôler la syntaxe des sources et des tests, les schémas avec le SDK, les profils d’accès, les requêtes en langage naturel et les paramètres documentés des 199 opérations. Ces contrôles se passent de base et d’identifiants.
 
 Pour la recette HTTP, partir de la [démo MariaDB jetable](V115.md#recette-cumulée-des-huit-versions) avec les envois coupés et plusieurs processus PHP. Exécuter `python3 dev/full_test.py --write-demo --report`, puis répéter sur une base neuve en mode compact avec `--compact`. Le parcours lance aussi les tests de stock, de rejeu et de concurrence. Le rapport comptabilise les appels suivis par le client de test. Les courses simultanées sont vérifiées séparément sur le nombre de pièces créées et le motif des refus.
 
@@ -59,7 +59,7 @@ Pour les seules mesures locales, exécuter `python3 dev/concurrency_test.py --wr
 
 Conserver la configuration de l’entité, les droits natifs et les réglages OAuth existants. Aucune nouvelle table n’est nécessaire pour ces changements. Vérifier les droits d’écriture du processus PHP sur le répertoire de données. Le serveur refuse une écriture dont le contexte MCP ne correspond pas à l’opération demandée.
 
-Après avoir actualisé le catalogue du client, vérifier `server_info` avec un compte en lecture seule puis avec un compte métier. La configuration maximale expose 198 opérations, dont 93 lectures. En mode compact, le premier catalogue présente six outils au maximum et omet `dolibarr_write` en lecture seule. La recherche et les schémas détaillés sont filtrés selon les droits courants.
+Après avoir actualisé le catalogue du client, vérifier `server_info` avec un compte en lecture seule puis avec un compte métier. La configuration maximale expose 199 opérations, dont 94 lectures. L’aperçu est réservé aux profils disposant d’écritures. En mode compact, le premier catalogue présente six outils au maximum et omet `dolibarr_write` en lecture seule. La recherche et les schémas détaillés sont filtrés selon les droits courants.
 
 Avant de réactiver les automatismes, adapter les appels de suppression de tiers et de validation de factures de livraison. Vérifier le traitement des refus de schéma, des avertissements et de la reprise réseau sur une copie de test. L’envoi de relances doit rester désactivé sur une démo, sauf si un transport de capture strictement local a été installé et vérifié.
 
@@ -118,3 +118,9 @@ Conservation par défaut de sept jours UTC, réglable à 1, 7, 14 ou 30 jours. L
 Les [réglages de confirmation](DEMARRAGE.md#configurer-les-confirmations) se limitent aux écritures. En mode compact, le serveur contrôle le nom de l’opération métier et les arguments délégués. Le client ne choisit ni son profil ni son mode d’accord. Une règle invalide bloque l’opération concernée. Les seuils de confirmation sont vérifiés sur la demande puis sur les montants métier pendant la transaction.
 
 Sur une démo locale de recette complète avec les plafonds initialement vides, lancez `MCPSERVER_DEMO=1 python3 dev/confirmations_test.py --write-demo`, puis ajoutez `--compact` sur une démo neuve configurée pour ce mode. Ce test modifie les règles, les plafonds et des pièces fictives.
+
+## 2.6 · Identité, révision et aperçu
+
+Sur une démo locale jetable entièrement configurée avec le profil de recette, les confirmations par défaut et les nouvelles options désactivées, lancer `python3 dev/reliability_test.py --write-demo`. Repartir d’une démo neuve en mode compact et ajouter `--compact`. La recette change temporairement les réglages et effectue des approbations web de démonstration. Ne jamais la lancer sur une base réelle.
+
+Les assertions contrôlent les résultats paginés, le rejet des identités inexactes, l’absence d’effet métier de l’aperçu, une ligne modifiée à TTC constant après accord, le dépassement de remise, le prix inférieur au coût connu puis leurs corrections. Le test PHP `dev/sales_review_test.php` complète ces parcours avec les marges, le coût absent et les lignes de présentation. Ces contrôles ne mesurent pas la capacité d’un modèle à comprendre chaque demande. Pour un nouvel assistant, refaire des essais sur données fictives et vérifier séparément ses choix et les refus du serveur.

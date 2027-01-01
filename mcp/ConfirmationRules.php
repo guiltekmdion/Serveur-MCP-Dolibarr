@@ -74,18 +74,21 @@ final class ConfirmationRules
     /**
      * Le montant déclaré permet de demander l’accord avant tout effet. Si l’appel
      * passe en direct sous un seuil, la pièce sera aussi contrôlée sous verrou.
+     * Ne pas consulter, créer ni consommer de demande d'accord à cette étape.
      * @param array<string,mixed> $arguments
+     * @return array{requires_web_approval:bool,direct_limit:?float}
      */
-    public static function check(string $name, array $arguments): ?float
+    public static function plan(string $name, array $arguments): array
     {
         $operation = $name;
-        if (isset(self::KINDS[$name])) {
+        if (isset(self::KINDS[$name]) || isset($arguments['kind'])) {
             $kind = $arguments['kind'] ?? null;
-            if (!is_string($kind) || !isset(self::KINDS[$name][$kind])
-                || ($name === 'sales_validate' && !Policy::canValidate($kind))) {
+            if (!is_string($kind) || !ToolRegistry::allowsKind($name, $kind)) {
                 throw new ToolCallException('Type de pièce invalide ou non autorisé par le profil MCP.');
             }
-            $operation .= '.'.$kind;
+            if (isset(self::KINDS[$name])) {
+                $operation .= '.'.$kind;
+            }
         }
         $rule = self::resolve($operation);
         if ($rule === 'block') {
@@ -93,15 +96,24 @@ final class ConfirmationRules
         }
         Limits::preflight($name, $arguments);
         if ($rule === 'direct') {
-            return null;
+            return ['requires_web_approval' => false, 'direct_limit' => null];
         }
         if (str_starts_with($rule, 'limit:')) {
             $threshold = (float) substr($rule, 6);
             if (Limits::directAmount($name, $arguments, $threshold)) {
-                return $threshold;
+                return ['requires_web_approval' => false, 'direct_limit' => $threshold];
             }
         }
-        Approval::check($name, $arguments);
-        return null;
+        return ['requires_web_approval' => true, 'direct_limit' => null];
+    }
+
+    /** @param array<string,mixed> $arguments */
+    public static function check(string $name, array $arguments): ?float
+    {
+        $plan = self::plan($name, $arguments);
+        if ($plan['requires_web_approval']) {
+            Approval::check($name, $arguments);
+        }
+        return $plan['direct_limit'];
     }
 }

@@ -14,3 +14,4 @@ php dev/catalog_test.php "$htdocs"
 php dev/write_guard_test.php
 php dev/limits_test.php "$htdocs"
 php dev/audit_test.php
+php dev/sales_review_test.php

@@ -17,7 +17,7 @@ final class ToolRegistry implements ReferenceHandlerInterface
 {
     /** Seules ces opérations sont exposées en lecture seule. Tout ajout est une écriture par défaut. */
     private const READS = [
-        'dolibarr_help', 'shipment_billing_preview', 'sales_contacts',
+        'dolibarr_help', 'dolibarr_preview', 'shipment_billing_preview', 'sales_contacts',
         'supplier_price_list', 'supplier_price_history', 'supplier_request_list', 'supplier_request_get',
         'supplier_reception_list', 'supplier_reception_get', 'supplier_invoice_payments', 'supplier_order_methods',
         'invoice_credit_list', 'invoice_payment_list', 'invoice_template_list', 'bank_entry_list',
@@ -64,6 +64,9 @@ final class ToolRegistry implements ReferenceHandlerInterface
         }
         if ($name === 'dolibarr_help') {
             return true;
+        }
+        if ($name === 'dolibarr_preview') {
+            return self::writable();
         }
         if (str_starts_with($name, 'project_opportunity_') && !getDolGlobalInt('PROJECT_USE_OPPORTUNITIES')) {
             return false;
@@ -288,10 +291,26 @@ final class ToolRegistry implements ReferenceHandlerInterface
         };
     }
 
-    private static function canModifySale(bool $validate): bool
+    /** Au catalogue, une pièce accessible suffit. À l'appel, contrôler le type demandé avant tout accord. */
+    public static function allowsKind(string $name, string $kind): bool
+    {
+        if ($name === 'supplier_validate' || $name === 'supplier_add_line') {
+            return self::canModifyPurchase($name === 'supplier_validate', $kind);
+        }
+        if ($name === 'sales_add_title' || $name === 'sales_add_subtotal') {
+            $module = ['proposal' => 'propal', 'order' => 'commande', 'invoice' => 'facture'][$kind] ?? null;
+            return $module !== null && Subtotals::available($name === 'sales_add_title', $module);
+        }
+        return self::canModifySale($name === 'sales_validate', $kind);
+    }
+
+    private static function canModifySale(bool $validate, ?string $target = null): bool
     {
         $advanced = $validate && getDolGlobalString('MAIN_USE_ADVANCED_PERMS');
         foreach (['proposal' => ['propal', 'propal_advance'], 'order' => ['commande', 'order_advance'], 'invoice' => ['facture', 'invoice_advance']] as $kind => [$module, $right]) {
+            if ($target !== null && $target !== $kind) {
+                continue;
+            }
             if ($validate && (!Policy::canValidate($kind) || ConfirmationRules::resolve('sales_validate.'.$kind) === 'block')) {
                 continue;
             }
@@ -302,10 +321,13 @@ final class ToolRegistry implements ReferenceHandlerInterface
         return false;
     }
 
-    private static function canModifyPurchase(bool $validate): bool
+    private static function canModifyPurchase(bool $validate, ?string $target = null): bool
     {
         $advanced = $validate && getDolGlobalString('MAIN_USE_ADVANCED_PERMS');
         foreach (['order' => ['commande', 'supplier_order_advance'], 'invoice' => ['facture', 'supplier_invoice_advance']] as $kind => [$type, $right]) {
+            if ($target !== null && $target !== $kind) {
+                continue;
+            }
             if ($validate && ConfirmationRules::resolve('supplier_validate.'.$kind) === 'block') {
                 continue;
             }

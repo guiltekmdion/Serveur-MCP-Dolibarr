@@ -75,6 +75,8 @@ function compactChecks(array $full): void
     verify(($failure['error']['data']['validation_errors'][0]['keyword'] ?? '') === 'enum', 'Choix invalide admis en standard');
     compareCompactCatalog($full, 'tous les domaines');
     $settings['MCPSERVER_COMPACT'] = '1';
+    $missing = compactCall('dolibarr_search', ['query' => 'zzzclientintrouvable']);
+    verify($missing['total'] === 0 && str_contains($missing['hint'], 'thirdparty_list') && str_contains($missing['hint'], 'product_list'), 'Recherche de données mal orientée');
     $failure = compactCall('dolibarr_write', $invalid, true);
     verify(($failure['error']['code'] ?? 0) === -32602, 'Choix invalide admis en compact');
     $read = compactCall('dolibarr_read', ['name' => 'server_info']);
@@ -108,6 +110,8 @@ function compactChecks(array $full): void
         $settings[$flag] = '1';
     }
     $settings['MCPSERVER_DOMAINS'] = 'crm';
+    $missing = compactCall('dolibarr_search', ['query' => 'zzzclientintrouvable']);
+    verify(str_contains($missing['hint'], 'thirdparty_list') && !str_contains($missing['hint'], 'product_list'), 'Suggestion hors périmètre');
     compactCall('dolibarr_read', ['name' => 'invoice_list'], true);
     compactCall('dolibarr_write', ['name' => 'invoice_create'], true);
     $user->denied = ['societe.creer.'];

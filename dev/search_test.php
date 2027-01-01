@@ -33,6 +33,10 @@ function verifyCompactSearch(array $tools): void
     verify($found === $names, 'Catalogue compact non exhaustif ou ordre instable');
 
     $cases = [
+        'prévisualiser validation devis proposal_preview' => ['dolibarr_preview'],
+        'simuler une validation de facture' => ['dolibarr_preview'],
+        'aperçu relance devis' => ['proposal_reminder_preview'],
+        'prévisualiser facturation livraison' => ['shipment_billing_preview'],
         'sous-totaux' => ['sales_add_subtotal', 'sales_add_title'],
         'sous total devis' => ['sales_add_subtotal'],
         'VALIDITÉ du devis' => ['proposal_set_validity'],
@@ -96,6 +100,10 @@ function verifyCompactSearch(array $tools): void
         'quelles factures restent impayées ?' => ['invoice_list'],
         'lister les devis refusés' => ['proposal_list'],
     ];
+    $results = CompactSearch::search($tools, 'simulation validation devis', 20);
+    foreach ($results['tools'] as $entry) {
+        verify($entry['readOnlyHint'], 'Une simulation propose une écriture');
+    }
     foreach ($cases as $query => $expected) {
         $result = CompactSearch::search($tools, $query, count($expected));
         verify(array_column($result['tools'], 'name') === $expected, 'Classement à revoir pour « '.$query.' » '.json_encode(array_column($result['tools'], 'name')));

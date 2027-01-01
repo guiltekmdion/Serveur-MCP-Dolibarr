@@ -36,6 +36,7 @@ final class HelpTools
             ['thirdparty_list', 'thirdparty_get', 'thirdparty_create', 'thirdparty_update', 'thirdparty_delete', 'thirdparty_outstanding', 'thirdparty_categories', 'thirdparty_category_set', 'thirdparty_representatives', 'thirdparty_representative_set', 'thirdparty_merge'],
             [
                 'Dans Tiers, cherchez le nom ou le SIREN et vérifiez l’adresse de facturation.',
+                'En cas de doute entre plusieurs fiches, demandez le code client exact. Ne choisissez jamais la première par défaut.',
                 'Si la société est absente, choisissez Nouveau tiers et cochez ses rôles. Une même société peut être cliente et fournisseur.',
             ],
             'Une recherche vide peut aussi venir du périmètre commercial de votre compte.',
@@ -57,6 +58,7 @@ final class HelpTools
             [
                 'Dans Commercial → Propositions commerciales, choisissez Nouvelle proposition et sélectionnez le tiers.',
                 'Ajoutez les lignes, vérifiez prix HT, quantités, remises, TVA et durée de validité. Relisez le TTC avant de valider.',
+                'En MCP, relisez le brouillon. Vérifiez les alertes de review avec l’utilisateur et corrigez tout blocage. Passez review.revision dans expected_revision pour valider la version relue.',
                 'La date limite est incluse. Corrigez la validité sur le brouillon. Une fois le devis validé, attendez la décision effective du client.',
                 'Après réponse du client, utilisez Accepter/Refuser. Saisissez le motif éventuel. Un devis expiré peut être refusé mais ne doit pas être accepté par le MCP. Vérifiez les pièces liées avant toute conversion.',
             ],

@@ -23,6 +23,7 @@ final class WorkspaceTools
             'entity' => (int) $conf->entity,
             'user_id' => (int) $user->id,
             'currency' => getDolCurrency(),
+            'sales_strict' => getDolGlobalString('MCPSERVER_STRICT_SALES') === '1',
             'compact' => ToolRegistry::compact(),
             'read_only' => !ToolRegistry::writable(),
             'profiles' => array_map(Policy::label(...), Policy::profiles()),

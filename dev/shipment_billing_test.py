@@ -22,7 +22,7 @@ def validate_after_shipment(call, token):
     # Le brouillon intégral précède un envoi partiel. Il faut reconfirmer à la validation.
     party = call("thirdparty_create", name="Facturation " + token, client=1)["id"]
     warehouse = call("warehouse_create", ref="TEST" + token)["id"]
-    product = call("product_create", ref="TEST" + token, label="Article", price_ht=25, vat_rate=20)["id"]
+    product = call("product_create", ref="TEST" + token, label="Article TEST" + token, price_ht=25, vat_rate=20)["id"]
     call("stock_movement_create", product_id=product, warehouse_id=warehouse, quantity=2,
          label="Test", confirm_ref="TEST" + token)
     order = call("order_create", thirdparty_id=party)["id"]
@@ -50,7 +50,7 @@ def validate_after_shipment(call, token):
 def review_billing(call, token):
     party = call("thirdparty_create", name="Arrondis " + token, client=1)["id"]
     warehouse = call("warehouse_create", ref="WHR" + token)["id"]
-    product = call("product_create", ref="R" + token, label="Article", price_ht=1.02, vat_rate=20)["id"]
+    product = call("product_create", ref="R" + token, label="Article R" + token, price_ht=1.02, vat_rate=20)["id"]
     call("stock_movement_create", product_id=product, warehouse_id=warehouse, quantity=4,
          label="Test des arrondis", confirm_ref="R" + token)
     for service in (False, True):
@@ -92,7 +92,7 @@ def review_billing(call, token):
 def deliveries(call, token, structured):
     party = call("thirdparty_create", name="Livraisons " + token, client=1)["id"]
     warehouse = call("warehouse_create", ref="BL" + token)["id"]
-    product = call("product_create", ref=token, label="Article", price_ht=25, vat_rate=20)["id"]
+    product = call("product_create", ref=token, label="Article " + token, price_ht=25, vat_rate=20)["id"]
     call("stock_movement_create", product_id=product, warehouse_id=warehouse, quantity=10,
          label="Test de facturation", confirm_ref=token)
     order = call("order_create", thirdparty_id=party)["id"]

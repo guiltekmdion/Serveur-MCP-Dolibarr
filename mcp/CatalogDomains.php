@@ -29,7 +29,7 @@ final class CatalogDomains
     /** Les opérations qui relient deux domaines nécessitent les deux sélections. */
     public static function allows(string $name): bool
     {
-        if ($name === 'server_info' || $name === 'dolibarr_help') {
+        if (in_array($name, ['server_info', 'dolibarr_help', 'dolibarr_preview'], true)) {
             return true;
         }
         $required = match ($name) {

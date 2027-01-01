@@ -12,7 +12,7 @@ def main():
     assert not info["read_only"] and not info["email_enabled"]
     party = call("thirdparty_create", name="Ventes " + token, client=1)["id"]
     warehouse = call("warehouse_create", ref="WH" + token)["id"]
-    product = call("product_create", ref=token, label="Produit", price_ht=10, vat_rate=20)["id"]
+    product = call("product_create", ref=token, label="Produit " + token, price_ht=10, vat_rate=20)["id"]
     call("stock_movement_create", product_id=product, warehouse_id=warehouse,
          quantity=6, label="Essai local", confirm_ref=token)
 

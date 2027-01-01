@@ -82,7 +82,7 @@ def main():
     print("Mode", "compact" if args.compact else "standard", "— 8 créations avec la même clé, 7 refus, 1 tiers.")
 
     warehouse = call("warehouse_create", ref=ref)["id"]
-    product = call("product_create", ref=ref, label="Article", price_ht=25, vat_rate=20)["id"]
+    product = call("product_create", ref=ref, label="Article " + ref, price_ht=25, vat_rate=20)["id"]
     call("stock_movement_create", product_id=product, warehouse_id=warehouse, quantity=2,
          label="Test de concurrence", confirm_ref=ref)
     order = call("order_create", thirdparty_id=party)["id"]

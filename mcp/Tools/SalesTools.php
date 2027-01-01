@@ -5,6 +5,8 @@ namespace Dolibarr\McpServer\Tools;
 use Mcp\Server\Exception\ToolCallException;
 use Dolibarr\McpServer\Access;
 use Dolibarr\McpServer\Limits;
+use Dolibarr\McpServer\SalesReview;
+use Dolibarr\McpServer\Selection;
 use Dolibarr\McpServer\Subtotals;
 use Mcp\Server\Capability\Attribute\McpTool;
 use Mcp\Server\Capability\Attribute\Schema;
@@ -232,32 +234,37 @@ final class SalesTools
             }
             $data['lines'][] = $record;
         }
+        if ((int) $doc->status === 0) {
+            $data['review'] = SalesReview::inspect($doc, $canViewMargins);
+            $data['review']['next'] = $data['review']['blocking'] ? 'Corriger les points bloquants puis relire la pièce.'
+                : 'Vérifier tiers, lignes, dates et totaux. Présenter les avertissements avant accord. Pour valider, transmettre review.revision dans expected_revision.';
+        }
         return $data + $summary;
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'proposal_get', description: 'Lire un devis par id ou référence exacte, avec lignes, statut, validation et fin de validité incluse. Une date dépassée ne classe pas le devis comme refusé. ref_ext permet une recherche par référence externe. with_margins exige les droits de marge.')]
+    #[McpTool(name: 'proposal_get', description: 'Lire un devis par id ou référence exacte, avec lignes, statut, validation et fin de validité incluse. Une date dépassée ne classe pas le devis comme refusé. ref_ext permet une recherche par référence externe. with_margins exige les droits de marge. Sur brouillon, relire review avant validation.')]
     public function proposal(?int $id = null, ?string $ref = null, bool $with_margins = false, ?string $ref_ext = null): array
     {
         return $this->details('proposal', $id, $ref, $with_margins, $ref_ext);
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'order_get', description: 'Lire une commande client et ses lignes par id ou référence. remaining_to_ship exclut les quantités en brouillon d’expédition. ref_ext permet une recherche par référence externe. with_margins exige les droits de marge.')]
+    #[McpTool(name: 'order_get', description: 'Lire une commande client et ses lignes par id ou référence. remaining_to_ship exclut les quantités en brouillon d’expédition. ref_ext permet une recherche par référence externe. with_margins exige les droits de marge. Sur brouillon, relire review avant validation.')]
     public function order(?int $id = null, ?string $ref = null, bool $with_margins = false, ?string $ref_ext = null): array
     {
         return $this->details('order', $id, $ref, $with_margins, $ref_ext);
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'invoice_get', description: 'Lire une facture client et ses lignes par id ou référence exacte. ref_ext permet une recherche par référence externe. with_margins exige les droits de marge.')]
+    #[McpTool(name: 'invoice_get', description: 'Lire une facture client et ses lignes par id ou référence exacte. ref_ext permet une recherche par référence externe. with_margins exige les droits de marge. Sur brouillon, relire review avant validation.')]
     public function invoice(?int $id = null, ?string $ref = null, bool $with_margins = false, ?string $ref_ext = null): array
     {
         return $this->details('invoice', $id, $ref, $with_margins, $ref_ext);
     }
 
     /** @return array<string,mixed> */
-    private function create(string $kind, int $thirdparty_id, ?string $date, ?int $valid_days = null, ?string $valid_until = null): array
+    private function create(string $kind, int $thirdparty_id, ?string $date, ?string $expected_customer, ?int $valid_days = null, ?string $valid_until = null): array
     {
         global $user;
         [$module] = $this->type($kind);
@@ -287,7 +294,8 @@ final class SalesTools
         }
         $doc->cond_reglement_id = (int) $doc->thirdparty->cond_reglement_id;
         $doc->mode_reglement_id = (int) $doc->thirdparty->mode_reglement_id;
-        Access::transaction(function () use ($doc, $user, $valid_until): int {
+        Access::transaction(function () use ($doc, $user, $valid_until, $thirdparty_id, $expected_customer): int {
+            Selection::customer($thirdparty_id, $expected_customer);
             if ($doc->create($user) <= 0) {
                 throw new ToolCallException('Création du brouillon refusée par Dolibarr.');
             }
@@ -298,10 +306,10 @@ final class SalesTools
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'proposal_create', description: 'Créer un devis brouillon vide. Date du devis et valid_until au format AAAA-MM-JJ. Indiquer soit la fin de validité incluse, soit valid_days (1 à 3650 jours), sinon utiliser la durée configurée dans Dolibarr.')]
-    public function createProposal(int $thirdparty_id, ?string $date = null, ?int $valid_days = null, ?string $valid_until = null): array
+    #[McpTool(name: 'proposal_create', description: 'Créer un devis brouillon vide. Date du devis et valid_until au format AAAA-MM-JJ. Indiquer soit la fin de validité incluse, soit valid_days (1 à 3650 jours), sinon utiliser la durée configurée dans Dolibarr. Vérifier expected_customer (nom unique ou code client exact), obligatoire en mode strict.')]
+    public function createProposal(int $thirdparty_id, ?string $date = null, ?int $valid_days = null, ?string $valid_until = null, ?string $expected_customer = null): array
     {
-        return $this->create('proposal', $thirdparty_id, $date, $valid_days, $valid_until);
+        return $this->create('proposal', $thirdparty_id, $date, $expected_customer, $valid_days, $valid_until);
     }
 
     private function validityDays(string $date, string $until): int
@@ -346,21 +354,21 @@ final class SalesTools
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'order_create', description: 'Créer une commande client en brouillon vide. Date facultative AAAA-MM-JJ.')]
-    public function createOrder(int $thirdparty_id, ?string $date = null): array
+    #[McpTool(name: 'order_create', description: 'Créer une commande client en brouillon vide. Date facultative AAAA-MM-JJ. Vérifier expected_customer (nom unique ou code client exact), obligatoire en mode strict.')]
+    public function createOrder(int $thirdparty_id, ?string $date = null, ?string $expected_customer = null): array
     {
-        return $this->create('order', $thirdparty_id, $date);
+        return $this->create('order', $thirdparty_id, $date, $expected_customer);
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'invoice_create', description: 'Créer une facture client standard en brouillon vide. Date facultative AAAA-MM-JJ.')]
-    public function createInvoice(int $thirdparty_id, ?string $date = null): array
+    #[McpTool(name: 'invoice_create', description: 'Créer une facture client standard en brouillon vide. Date facultative AAAA-MM-JJ. Vérifier expected_customer (nom unique ou code client exact), obligatoire en mode strict.')]
+    public function createInvoice(int $thirdparty_id, ?string $date = null, ?string $expected_customer = null): array
     {
-        return $this->create('invoice', $thirdparty_id, $date);
+        return $this->create('invoice', $thirdparty_id, $date, $expected_customer);
     }
 
     /** Les écritures sont sérialisées sur la pièce source dans Access::transaction. */
-    private function lock(string $kind, int $id): \Propal|\Commande|\Facture
+    private function lock(string $kind, int $id, bool $lockLines = false): \Propal|\Commande|\Facture
     {
         global $db, $conf;
         $sql = 'SELECT d.rowid'.$this->visibility($kind).' AND d.rowid = '.Access::id($id)
@@ -370,6 +378,15 @@ final class SalesTools
             throw new ToolCallException('Document inaccessible dans cette entité.');
         }
         $db->free($res);
+        if ($lockLines) {
+            // Le détail et le TTC doivent correspondre à la même version au moment de la validation.
+            [$table] = $this->type($kind);
+            $lines = $db->query('SELECT rowid FROM '.MAIN_DB_PREFIX.$table.'det WHERE fk_'.$table.' = '.Access::id($id).' ORDER BY rowid FOR UPDATE');
+            if (!$lines || $lines === true) {
+                throw new ToolCallException('Impossible de verrouiller les lignes de vente.');
+            }
+            $db->free($lines);
+        }
         return $this->load($kind, $id);
     }
 
@@ -381,28 +398,40 @@ final class SalesTools
         } else {
             Access::check($module, 'creer');
         }
-        $doc = $this->lock($kind, $id);
-        if ((int) $doc->status !== 0 || ($doc instanceof \Facture && (int) $doc->type !== \Facture::TYPE_STANDARD)) {
-            throw new ToolCallException('Brouillon standard requis.');
-        }
+        $doc = $this->lock($kind, $id, $validating);
+        $this->checkDraft($doc);
         if (!$validating && $doc instanceof \Facture) {
             // Le bon reste la source des quantités et des montants de cette facture.
             $this->ensureUnlinked('facture', $id, 'shipping');
         }
-        if (!empty($doc->multicurrency_code) && $doc->multicurrency_code !== getDolCurrency()) {
-            throw new ToolCallException('Modifier les pièces en devise étrangère dans Dolibarr.');
-        }
         return $doc;
     }
 
-    /** @return array<string,int> */
-    private function add(string $kind, int $id, string $description, float $quantity, ?float $unit_price_ht, ?float $vat_rate, ?int $product_id, bool $service): array
+    private function checkDraft(\Propal|\Commande|\Facture $doc): void
     {
+        global $conf;
+        if ((int) $doc->entity !== (int) $conf->entity) {
+            throw new ToolCallException('Document inaccessible dans cette entité.');
+        }
+        if ((int) $doc->status !== 0 || ($doc instanceof \Facture && (int) $doc->type !== \Facture::TYPE_STANDARD)) {
+            throw new ToolCallException('Brouillon standard requis.');
+        }
+        if (!empty($doc->multicurrency_code) && $doc->multicurrency_code !== getDolCurrency()) {
+            throw new ToolCallException('Modifier les pièces en devise étrangère dans Dolibarr.');
+        }
+    }
+
+    /** @return array<string,int> */
+    private function add(string $kind, int $id, string $description, float $quantity, ?float $unit_price_ht, ?float $vat_rate, ?int $product_id, bool $service, ?string $expected_product_ref): array
+    {
+        if ($product_id === null && $expected_product_ref !== null) {
+            throw new ToolCallException('Fournir product_id avec expected_product_ref. Aucune ligne libre créée.');
+        }
         $description = Access::text($description, 4000);
         if (!is_finite($quantity) || $quantity <= 0) {
             throw new ToolCallException('Quantité, prix HT ou taux de TVA invalide.');
         }
-        $line_id = Access::transaction(function () use ($kind, $id, $description, $quantity, $unit_price_ht, $vat_rate, $product_id, $service): int {
+        $line_id = Access::transaction(function () use ($kind, $id, $description, $quantity, $unit_price_ht, $vat_rate, $product_id, $service, $expected_product_ref): int {
             global $db, $mysoc;
             $doc = $this->draft($kind, $id);
             if ($doc->fetch_thirdparty() <= 0 || !$doc->thirdparty) {
@@ -412,18 +441,7 @@ final class SalesTools
             $discount = 0.0;
             if ($product_id !== null) {
                 require_once DOL_DOCUMENT_ROOT.'/product/class/product.class.php';
-                $item = Access::one('SELECT fk_product_type FROM '.MAIN_DB_PREFIX.'product WHERE rowid = '.Access::id($product_id)
-                    .' AND tosell = 1 AND entity IN ('.getEntity('product').')');
-                $type = match ($item['fk_product_type']) {
-                    0, '0' => 0,
-                    1, '1' => 1,
-                    default => throw new ToolCallException('Produit ou service standard requis.'),
-                };
-                $module = $type === 1 ? 'service' : 'product';
-                Access::check($module, 'lire');
-                if (getDolGlobalString('MAIN_USE_ADVANCED_PERMS')) {
-                    Access::check($module, $module.'_advance', 'read_prices');
-                }
+                $type = Selection::product($product_id, $expected_product_ref);
                 $product = new \Product($db);
                 if ($product->fetch($product_id) <= 0) {
                     throw new ToolCallException('Produit indisponible.');
@@ -468,24 +486,24 @@ final class SalesTools
     }
 
     /** @return array<string,int> */
-    #[McpTool(name: 'proposal_add_line', description: 'Ajouter une ligne de devis brouillon, prix unitaire HT et TVA en pourcentage. Sur produit, prix HT omis avec remise client selon product_sell_price, TVA omise selon le tiers. Sinon service libre par défaut.')]
-    public function addProposalLine(int $id, string $description, float $quantity, ?float $unit_price_ht = null, ?float $vat_rate = null, ?int $product_id = null, bool $service = true): array
+    #[McpTool(name: 'proposal_add_line', description: 'Ajouter une ligne de devis brouillon, prix unitaire HT et TVA en pourcentage. Sur produit, prix HT omis avec remise client selon product_sell_price, TVA omise selon le tiers. Sinon service libre par défaut. Avec product_id, préciser expected_product_ref en cas de doublon ou en mode strict.')]
+    public function addProposalLine(int $id, string $description, float $quantity, ?float $unit_price_ht = null, ?float $vat_rate = null, ?int $product_id = null, bool $service = true, ?string $expected_product_ref = null): array
     {
-        return $this->add('proposal', $id, $description, $quantity, $unit_price_ht, $vat_rate, $product_id, $service);
+        return $this->add('proposal', $id, $description, $quantity, $unit_price_ht, $vat_rate, $product_id, $service, $expected_product_ref);
     }
 
     /** @return array<string,int> */
-    #[McpTool(name: 'order_add_line', description: 'Ajouter une ligne à une commande client brouillon, prix unitaire HT et TVA en pourcentage. Sur produit, prix HT omis avec remise client selon product_sell_price, TVA omise selon le tiers. Sinon service libre par défaut.')]
-    public function addOrderLine(int $id, string $description, float $quantity, ?float $unit_price_ht = null, ?float $vat_rate = null, ?int $product_id = null, bool $service = true): array
+    #[McpTool(name: 'order_add_line', description: 'Ajouter une ligne à une commande client brouillon, prix unitaire HT et TVA en pourcentage. Sur produit, prix HT omis avec remise client selon product_sell_price, TVA omise selon le tiers. Sinon service libre par défaut. Avec product_id, préciser expected_product_ref en cas de doublon ou en mode strict.')]
+    public function addOrderLine(int $id, string $description, float $quantity, ?float $unit_price_ht = null, ?float $vat_rate = null, ?int $product_id = null, bool $service = true, ?string $expected_product_ref = null): array
     {
-        return $this->add('order', $id, $description, $quantity, $unit_price_ht, $vat_rate, $product_id, $service);
+        return $this->add('order', $id, $description, $quantity, $unit_price_ht, $vat_rate, $product_id, $service, $expected_product_ref);
     }
 
     /** @return array<string,int> */
-    #[McpTool(name: 'invoice_add_line', description: 'Ajouter une ligne à une facture client brouillon, prix unitaire HT et TVA en pourcentage. Sur produit, prix HT omis avec remise client selon product_sell_price, TVA omise selon le tiers. Sinon service libre par défaut.')]
-    public function addInvoiceLine(int $id, string $description, float $quantity, ?float $unit_price_ht = null, ?float $vat_rate = null, ?int $product_id = null, bool $service = true): array
+    #[McpTool(name: 'invoice_add_line', description: 'Ajouter une ligne à une facture client brouillon, prix unitaire HT et TVA en pourcentage. Sur produit, prix HT omis avec remise client selon product_sell_price, TVA omise selon le tiers. Sinon service libre par défaut. Avec product_id, préciser expected_product_ref en cas de doublon ou en mode strict.')]
+    public function addInvoiceLine(int $id, string $description, float $quantity, ?float $unit_price_ht = null, ?float $vat_rate = null, ?int $product_id = null, bool $service = true, ?string $expected_product_ref = null): array
     {
-        return $this->add('invoice', $id, $description, $quantity, $unit_price_ht, $vat_rate, $product_id, $service);
+        return $this->add('invoice', $id, $description, $quantity, $unit_price_ht, $vat_rate, $product_id, $service, $expected_product_ref);
     }
 
     /** @return array<string,int> */
@@ -723,38 +741,62 @@ final class SalesTools
         }
     }
 
+    /** Lecture sans verrou. Seule la validation peut modifier la pièce ou ses pièces liées.
+     * @return array<string,mixed>
+     */
+    public function previewValidation(string $kind, int $id, string $ref, float $total, ?string $revision): array
+    {
+        $doc = $this->load($kind, $id);
+        $this->checkDraft($doc);
+        $review = $this->checkValidation($doc, $ref, $total, $revision);
+        return [
+            'id' => $id, 'ref' => $doc->ref, 'thirdparty_id' => (int) $doc->socid,
+            'total_ttc' => $doc->total_ttc, 'currency' => getDolCurrency(),
+            'line_count' => count($doc->lines), 'review' => $review,
+        ];
+    }
+
+    /** @return array{revision:string,warnings:list<string>,blocking:list<string>} */
+    private function checkValidation(
+        \Propal|\Commande|\Facture $doc, string $expected_ref, float $expected_total_ttc, ?string $expected_revision
+    ): array {
+        Subtotals::check($doc);
+        $this->confirm($doc, $expected_ref, $expected_total_ttc);
+        $review = SalesReview::check($doc, $this->marginAccess($doc, false), $expected_revision);
+        if ($doc instanceof \Propal) {
+            if (getDolGlobalString('PROPAL_SKIP_ACCEPT_REFUSE')) {
+                throw new ToolCallException('Validation et signature combinées. Effectuer cette opération dans Dolibarr.');
+            }
+            $this->checkValidity($doc, false);
+        }
+        Limits::document($doc->total_ttc, $doc->multicurrency_code ?? null);
+        if ($doc->total_ttc < 0 && !getDolGlobalString(match (true) {
+            $doc instanceof \Propal => 'PROPAL_ENABLE_NEGATIVE',
+            $doc instanceof \Commande => 'ORDER_ENABLE_NEGATIVE',
+            default => 'FACTURE_ENABLE_NEGATIVE',
+        })) {
+            throw new ToolCallException('Montant TTC négatif interdit par la configuration Dolibarr.');
+        }
+        if (isModEnabled('stock') && $doc->hasProductsOrServices(getDolGlobalString('STOCK_SUPPORTS_SERVICES') ? 1 : 2)
+            && (($doc instanceof \Commande && getDolGlobalString('STOCK_CALCULATE_ON_VALIDATE_ORDER'))
+            || ($doc instanceof \Facture && getDolGlobalString('STOCK_CALCULATE_ON_BILL')))) {
+            throw new ToolCallException('Mouvement de stock automatique, valider dans Dolibarr.');
+        }
+        return $review;
+    }
+
     /** @return array<string,mixed> */
-    #[McpTool(name: 'sales_validate', description: 'Valider un brouillon client après accord explicite sur sa référence et son TTC. Renvoie la référence définitive. Pour un devis, la validation précède la décision du client. Commande déjà expédiée : reconfirmer la facturation intégrale avec confirm_full_order. Facture de livraison : uniquement en cas d’écart TTC, faire approuver la différence signée (cumul moins commande) puis la passer dans expected_difference_ttc.')]
+    #[McpTool(name: 'sales_validate', description: 'Valider un brouillon client après accord explicite sur sa référence et son TTC. Renvoie la référence définitive. Pour un devis, la validation précède la décision du client. Commande déjà expédiée : reconfirmer la facturation intégrale avec confirm_full_order. Facture de livraison : uniquement en cas d’écart TTC, faire approuver la différence signée (cumul moins commande) puis la passer dans expected_difference_ttc. Relire review et copier review.revision dans expected_revision, obligatoire en mode strict.')]
     public function validate(
         #[Schema(enum: self::KINDS)] string $kind, int $id, string $expected_ref, float $expected_total_ttc,
-        bool $confirm_full_order = false, ?float $expected_difference_ttc = null
+        bool $confirm_full_order = false, ?float $expected_difference_ttc = null, ?string $expected_revision = null
     ): array
     {
         $state = [];
-        Access::transaction(function () use ($kind, $id, $expected_ref, $expected_total_ttc, $confirm_full_order, $expected_difference_ttc, &$state): int {
+        Access::transaction(function () use ($kind, $id, $expected_ref, $expected_total_ttc, $confirm_full_order, $expected_difference_ttc, $expected_revision, &$state): int {
             global $user;
             $doc = $this->draft($kind, $id, validating: true);
-            Subtotals::check($doc);
-            $this->confirm($doc, $expected_ref, $expected_total_ttc);
-            if ($doc instanceof \Propal) {
-                if (getDolGlobalString('PROPAL_SKIP_ACCEPT_REFUSE')) {
-                    throw new ToolCallException('Validation et signature combinées. Effectuer cette opération dans Dolibarr.');
-                }
-                $this->checkValidity($doc, false);
-            }
-            Limits::document($doc->total_ttc, $doc->multicurrency_code ?? null);
-            if ($doc->total_ttc < 0 && !getDolGlobalString(match (true) {
-                $doc instanceof \Propal => 'PROPAL_ENABLE_NEGATIVE',
-                $doc instanceof \Commande => 'ORDER_ENABLE_NEGATIVE',
-                default => 'FACTURE_ENABLE_NEGATIVE',
-            })) {
-                throw new ToolCallException('Montant TTC négatif interdit par la configuration Dolibarr.');
-            }
-            if (isModEnabled('stock') && $doc->hasProductsOrServices(getDolGlobalString('STOCK_SUPPORTS_SERVICES') ? 1 : 2)
-                && (($kind === 'order' && getDolGlobalString('STOCK_CALCULATE_ON_VALIDATE_ORDER'))
-                || ($kind === 'invoice' && getDolGlobalString('STOCK_CALCULATE_ON_BILL')))) {
-                throw new ToolCallException('Mouvement de stock automatique, valider dans Dolibarr.');
-            }
+            $this->checkValidation($doc, $expected_ref, $expected_total_ttc, $expected_revision);
             $review = $doc instanceof \Facture ? (new ShipmentBillingTools())->checkBeforeValidation($doc, $expected_difference_ttc) : null;
             if ($review === null && $expected_difference_ttc !== null) {
                 throw new ToolCallException('La confirmation d’écart TTC est réservée aux factures issues d’une expédition.');
