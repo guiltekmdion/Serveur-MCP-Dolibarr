@@ -28,6 +28,7 @@ final class ToolRegistry implements ReferenceHandlerInterface
         'invoice_totals', 'document_list', 'proposal_reminder_preview', 'contract_get', 'contract_list',
         'shipment_list', 'shipment_get', 'bank_account_list', 'supplier_invoice_list', 'supplier_order_list',
         'expense_type_list', 'expense_report_list', 'expense_report_get', 'project_list', 'project_get',
+        'task_roles', 'task_time_list', 'ticket_messages', 'ticket_contacts', 'intervention_contacts',
         'task_list', 'ticket_list', 'ticket_get', 'intervention_list', 'intervention_get', 'agenda_list',
         'agenda_get', 'category_list', 'member_list', 'member_get', 'subscription_list', 'currency_list', 'holiday_list',
     ];
@@ -123,6 +124,13 @@ final class ToolRegistry implements ReferenceHandlerInterface
         if ($name === 'proposal_set_validity') {
             return Access::can('propal', 'lire') && Access::can('propal', 'creer') && Access::can('societe', 'lire');
         }
+        if ($name === 'task_roles' && !Access::can('user', 'user', 'lire')) {
+            return false;
+        }
+        if (in_array($name, ['ticket_contacts', 'intervention_contacts', 'ticket_contact', 'intervention_contact'], true)
+            && (!Access::can('societe', 'contact', 'lire') || !Access::can('societe', 'lire'))) {
+            return false;
+        }
         if (!in_array($name, self::READS, true) && !self::canModify($name)) {
             return false;
         }
@@ -202,10 +210,17 @@ final class ToolRegistry implements ReferenceHandlerInterface
             'invoice_apply_credit' => Access::can('facture', 'creer') && Access::can('facture', 'paiement'),
             'expense_report_create', 'expense_report_add_line' => Access::can('expensereport', 'creer'),
             'project_create', 'project_update', 'project_status', 'project_assign', 'task_create', 'task_progress' => Access::can('projet', 'creer'),
+            'task_assign' => Access::can('projet', 'creer') && Access::can('user', 'user', 'lire'),
+            'task_time_update', 'task_time_delete' => Access::can('projet', 'time') && Access::can('projet', 'creer')
+                && ($name !== 'task_time_delete' || Access::can('projet', 'supprimer')),
             'task_log_time' => Access::can('projet', 'time'),
-            'ticket_create', 'ticket_priority' => Access::can('ticket', 'write')
-                && ($name !== 'ticket_priority' || !$advanced || Access::can('ticket', 'manage_advance')),
-            'intervention_create' => Access::can('ficheinter', 'creer'),
+            'ticket_create', 'ticket_add_message' => Access::can('ticket', 'write'),
+            'ticket_priority', 'ticket_contact' => Access::can('ticket', 'write')
+                && (!$advanced || Access::can('ticket', 'manage_advance')),
+            'intervention_validate' => Access::can('ficheinter', 'creer')
+                && (!$advanced || Access::can('ficheinter', 'ficheinter_advance', 'validate')),
+            'intervention_create', 'intervention_contact', 'intervention_save_line', 'intervention_remove_line',
+            'intervention_close' => Access::can('ficheinter', 'creer'),
             'agenda_create' => Access::can('agenda', 'myactions', 'create'),
             default => false,
         };

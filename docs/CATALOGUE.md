@@ -1,6 +1,6 @@
-# Catalogue MCP 1.11.0
+# Catalogue MCP 1.12.0
 
-Schémas extraits de `tools/list` en mode standard via le SDK avec les modules, domaines, options et droits simulés de dev/catalog_test.php. Le maximum est de 148 outils, dont 69 lectures et 79 écritures. Le catalogue réel dépend des modules, des droits, des [domaines choisis](../README.md#réduire-le-catalogue), des réglages de chaque entité et de la portée de l’[autorisation OAuth](OAUTH.md).
+Schémas extraits de `tools/list` en mode standard via le SDK avec les modules, domaines, options et droits simulés de dev/catalog_test.php. Le maximum est de 163 outils, dont 74 lectures et 89 écritures. Le catalogue réel dépend des modules, des droits, des [domaines choisis](../README.md#réduire-le-catalogue), des réglages de chaque entité et de la portée de l’[autorisation OAuth](OAUTH.md).
 
 En [mode compact](../README.md#mode-compact), utiliser ces noms comme valeur de `name` dans `dolibarr_describe`, puis dans `dolibarr_read` ou `dolibarr_write` selon le champ `annotations.readOnlyHint`. Les schémas sont identiques dans les deux modes. Pour le détail des vérifications, consulter [la recette 1.7](RECETTE-1.7.md).
 
@@ -145,7 +145,7 @@ Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les 
 | `supplier_request_list` | Lecture | `supplier_id`, `id`, `limit`, `offset` | Consulter les demandes de prix adressées aux fournisseurs, brouillons inclus. |
 | `supplier_validate` | Écriture | **`kind`**, **`id`**, **`expected_ref`**, **`expected_total_ttc`** | Après accord humain, valider un brouillon fournisseur (order ou invoice) au montant TTC et à la référence relus. Aucune approbation automatique. |
 
-## Projets, tâches et temps (12)
+## Projets, tâches et temps (17)
 
 | Outil | Accès | Paramètres | Effet |
 |---|---|---|---|
@@ -157,12 +157,17 @@ Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les 
 | `project_opportunity_update` | Écriture | **`id`**, **`expected_ref`**, **`stage_id`**, **`amount`**, **`probability`** | Renseigner une opportunité sur un projet non clôturé. Confirmer sa référence et indiquer étape, montant HT en devise société et probabilité de 0 à 100. |
 | `project_status` | Écriture | **`id`**, **`action`** | Valider un projet en brouillon (action open) ou clôturer un projet ouvert (action close). |
 | `project_update` | Écriture | **`id`**, **`description`** | Modifier la description d’un projet non clôturé. |
+| `task_assign` | Écriture | **`id`**, **`user_id`**, `role`, `remove_link_id` | Affecter à la tâche un membre actif du projet ouvert. Rôle TASKCONTRIBUTOR ou TASKEXECUTIVE. Pour retirer ce rôle, préciser remove_link_id lu via task_roles. |
 | `task_create` | Écriture | **`project_id`**, **`label`**, `description` | Créer une tâche dans un projet ouvert et me l’affecter. |
 | `task_list` | Lecture | `project_id`, `mine_only`, `limit`, `offset` | Lister les tâches des projets accessibles. mine_only limite aux tâches qui me sont affectées. Durées en secondes. |
 | `task_log_time` | Écriture | **`id`**, **`date`**, **`minutes`**, `note` | Saisir mon temps en minutes sur une tâche affectée à mon compte. Date AAAA-MM-JJ. |
 | `task_progress` | Écriture | **`id`**, **`progress`** | Mettre à jour la progression d’une tâche de 0 à 100 %. |
+| `task_roles` | Lecture | **`id`**, `limit`, `offset` | Lister les utilisateurs internes affectés à une tâche et leurs rôles Dolibarr. |
+| `task_time_delete` | Écriture | **`id`**, **`time_id`**, **`expected_date`**, **`expected_seconds`** | Supprimer mon temps non lié sur une tâche affectée. Confirmer la date AAAA-MM-JJ et la durée actuelle en secondes. |
+| `task_time_list` | Lecture | **`id`**, `mine_only`, `from`, `to`, `limit`, `offset` | Lister mes temps sur une tâche en secondes et dates AAAA-MM-JJ. mine_only=false requiert la lecture de tous les projets et utilisateurs. linked indique un lien de facturation ou d’intervention. |
+| `task_time_update` | Écriture | **`id`**, **`time_id`**, **`expected_date`**, **`expected_seconds`**, **`minutes`**, `note` | Corriger la durée de mon temps non lié sur une tâche affectée. Confirmer la date AAAA-MM-JJ et les secondes actuelles. La note est conservée si omise. |
 
-## Tickets, interventions et agenda (12)
+## Tickets, interventions et agenda (22)
 
 | Outil | Accès | Paramètres | Effet |
 |---|---|---|---|
@@ -171,12 +176,22 @@ Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les 
 | `agenda_get` | Lecture | **`id`** | Consulter le lieu et l’horaire d’un événement de mon agenda. |
 | `agenda_list` | Lecture | `from`, `to`, `thirdparty_id`, `limit`, `offset` | Lister mes événements par date de début inclusive AAAA-MM-JJ et client. |
 | `agenda_update` | Écriture | **`id`**, **`expected_label`**, **`date`**, **`time`**, **`minutes`**, `label`, `location` | Replanifier mon rendez-vous individuel. Confirmer le libellé actuel, la date, l’heure locale HH:MM et la durée en minutes. |
+| `intervention_close` | Écriture | **`id`**, **`expected_ref`**, **`expected_seconds`** | Clôturer la fiche validée après confirmation de la référence définitive et de la durée totale en secondes. Ne génère pas de facture. |
+| `intervention_contact` | Écriture | **`id`**, **`expected_ref`**, **`contact_id`**, **`role`**, `remove_link_id` | Lier un contact du tiers à la fiche en brouillon (CUSTOMER ou BILLING). Pour retirer, préciser remove_link_id obtenu via intervention_contacts. |
+| `intervention_contacts` | Lecture | **`id`**, `limit`, `offset` | Lister les contacts externes non privés du tiers associés à la fiche avec rôles et identifiants de lien. |
 | `intervention_create` | Écriture | **`thirdparty_id`**, **`description`**, **`date`**, **`time`**, **`minutes`** | Créer une fiche brouillon avec une ligne datée, sans rendez-vous agenda. Date AAAA-MM-JJ et heure locale HH:MM. |
 | `intervention_get` | Lecture | **`id`**, `limit`, `offset` | Consulter une fiche et ses lignes paginées, avec les horaires et les durées en secondes. |
 | `intervention_list` | Lecture | `thirdparty_id`, `from`, `to`, `limit`, `offset` | Lister les fiches par client et date des lignes d’intervention. Période inclusive AAAA-MM-JJ. |
+| `intervention_remove_line` | Écriture | **`id`**, **`expected_ref`**, **`line_id`**, **`expected_seconds`** | Retirer une ligne ordinaire du brouillon après confirmation de la référence et de la durée de ligne en secondes. |
+| `intervention_save_line` | Écriture | **`id`**, **`expected_ref`**, **`action`**, **`description`**, **`date`**, **`time`**, **`minutes`**, `line_id`, `expected_seconds` | Ajouter une ligne datée au brouillon (action add) ou la corriger (update avec line_id et expected_seconds). Date AAAA-MM-JJ, heure locale HH:MM. |
+| `intervention_validate` | Écriture | **`id`**, **`expected_ref`**, **`expected_seconds`** | Valider le brouillon de fiche après confirmation de sa référence et de la durée totale en secondes. Relire le numéro définitif. |
+| `ticket_add_message` | Écriture | **`id`**, **`expected_ref`**, **`message`**, `publish` | Ajouter une note privée au ticket ouvert. publish=true publie le message visible par le client. Confirmer la référence. Aucun envoi de mail demandé. |
+| `ticket_contact` | Écriture | **`id`**, **`expected_ref`**, **`contact_id`**, **`role`**, `remove_link_id` | Lier un contact du tiers au ticket ouvert (SUPPORTCLI ou CONTRIBUTOR). Peut modifier les futurs destinataires. Pour retirer, préciser remove_link_id obtenu via ticket_contacts. |
+| `ticket_contacts` | Lecture | **`id`**, `limit`, `offset` | Lister les contacts externes non privés du tiers associés au ticket avec leurs rôles et identifiants de lien. |
 | `ticket_create` | Écriture | **`thirdparty_id`**, **`subject`**, **`message`**, `severity`, `type` | Ouvrir un ticket client sans demander de notification au tiers. Priorités usuelles LOW, NORMAL, HIGH, BLOCKING. |
 | `ticket_get` | Lecture | **`id`** | Consulter le statut, la priorité et le message initial d’un ticket. |
 | `ticket_list` | Lecture | `thirdparty_id`, `status`, `from`, `to`, `limit`, `offset` | Tickets par client, statut et période de création inclusive AAAA-MM-JJ. total compte tous les résultats. |
+| `ticket_messages` | Lecture | **`id`**, `include_private`, `limit`, `offset` | Lire les réponses du ticket, hors message initial (ticket_get). Les notes privées exigent include_private=true et les droits de gestion. |
 | `ticket_priority` | Écriture | **`id`**, **`severity`** | Modifier la priorité d’un ticket avec un code actif, par exemple HIGH. |
 
 ## Référentiels, adhérents et congés (6)
