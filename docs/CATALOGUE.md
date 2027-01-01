@@ -1,4 +1,4 @@
-# Catalogue MCP 1.16.0
+# Catalogue MCP 1.17.0
 
 Schémas extraits de `tools/list` en mode standard via le SDK avec les modules, domaines, options et droits simulés de dev/catalog_test.php. Le maximum est de 198 outils, dont 93 lectures et 105 écritures. Le catalogue réel dépend des modules, des droits, des [domaines choisis](../README.md#réduire-le-catalogue), des réglages de chaque entité et de la portée de l’[autorisation OAuth](OAUTH.md).
 
@@ -13,7 +13,7 @@ Les paramètres obligatoires sont en **gras**. Les autres sont facultatifs. Les 
 | `thirdparty_categories` | Lecture | **`id`**, `supplier`, `limit`, `offset` | Lire les catégories du tiers côté client ou fournisseur (supplier=true). |
 | `thirdparty_category_set` | Écriture | **`id`**, **`category_id`**, **`assign`**, **`expected_name`**, **`expected_label`** | Ajouter ou retirer une catégorie client ou fournisseur. Confirmer le nom du tiers et le libellé de la catégorie. |
 | `thirdparty_create` | Écriture | **`name`**, `email`, `client`, `fournisseur`, `address`, `zip`, `town`, `phone` | Créer un tiers. client vaut 0 (aucun), 1 (client), 2 (prospect) ou 3 (les deux). fournisseur vaut 0 ou 1. |
-| `thirdparty_delete` | Écriture | **`id`** | Supprimer un tiers après accord explicite de l’utilisateur. |
+| `thirdparty_delete` | Écriture | **`id`**, **`confirm_name`** | Supprimer un tiers après accord explicite sur son identifiant et son nom exact (confirm_name). |
 | `thirdparty_get` | Lecture | **`id`** | Consulter un tiers par son identifiant. |
 | `thirdparty_list` | Lecture | `limit`, `offset`, `query` | Lister ou rechercher les tiers par nom, e-mail, code ou SIREN (query). |
 | `thirdparty_merge` | Écriture | **`keep_id`**, **`remove_id`**, **`keep_name`**, **`remove_name`**, `confirm` | Fusion irréversible de deux tiers par un administrateur. Confirmer explicitement les deux noms et identifiants. Le tiers remove_id sera supprimé avec transfert de ses liens. |

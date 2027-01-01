@@ -375,6 +375,9 @@ final class ToolRegistry implements ReferenceHandlerInterface
                 $guide = self::compact() && !$entry ? 'dolibarr_describe' : 'tools/list';
                 throw new ToolCallException('Argument inconnu. Vérifier les paramètres avec '.$guide.'.');
             }
+            if ($reference instanceof ToolReference && !$entry && !$reference->tool->annotations?->readOnlyHint) {
+                WriteGuard::reserve($arguments['_request']->getMeta());
+            }
             $result = (new ReferenceHandler())->handle($reference, $arguments);
             $ok = !($result instanceof \Mcp\Schema\Result\CallToolResult && $result->isError);
             return $result;

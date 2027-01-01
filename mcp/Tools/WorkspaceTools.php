@@ -6,6 +6,7 @@ use Mcp\Server\Exception\ToolCallException;
 use Mcp\Schema\Content\EmbeddedResource;
 use Dolibarr\McpServer\Access;
 use Dolibarr\McpServer\ToolRegistry;
+use Dolibarr\McpServer\WriteGuard;
 use Mcp\Server\Capability\Attribute\McpTool;
 
 final class WorkspaceTools
@@ -282,7 +283,11 @@ final class WorkspaceTools
         }
         require_once DOL_DOCUMENT_ROOT.'/core/class/CMailFile.class.php';
         $mail = new \CMailFile($preview['subject'], $preview['to'], Access::email($user->email), $preview['body']);
-        if ($mail->error || $mail->sendfile() !== true) {
+        if ($mail->error) {
+            throw new ToolCallException('Préparation de la relance impossible.');
+        }
+        WriteGuard::reminder($id);
+        if ($mail->sendfile() !== true) {
             throw new ToolCallException('Envoi non confirmé. Vérifier le journal avant toute nouvelle tentative.');
         }
         dol_syslog('MCP proposal_reminder_send user='.(int) $user->id.' proposal='.$id, LOG_INFO);

@@ -26,6 +26,7 @@ def main():
     os.environ['DEMO_MARGINS'] = '1'
     report, api.args.report = api.args.report, False
     run('coverage_test')
+    run('write_guard_test')
     for version in range(8, 16):
         run(f'v1{version}_test')
     # Les modes tarifaires de cette base jetable sont modifiés en fin de parcours.

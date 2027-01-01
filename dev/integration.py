@@ -33,13 +33,15 @@ tested = Counter()
 rejected = Counter()
 
 
-def rpc(method, key="demo-mcp-key-123", *, host=None, origin=None, **params):
+def rpc(method, key="demo-mcp-key-123", *, host=None, origin=None, idempotency_key=None, request_key=None, **params):
     headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json",
                "Mcp-Method": method, "MCP-Protocol-Version": version}
     if key:
         headers["DOLAPIKEY"] = key
     if host or args.host:
         headers["Host"] = host or args.host
+    if idempotency_key is not None:
+        headers["Idempotency-Key"] = idempotency_key
     if origin:
         headers["Origin"] = origin
     if "name" in params or "uri" in params:
@@ -47,6 +49,8 @@ def rpc(method, key="demo-mcp-key-123", *, host=None, origin=None, **params):
     params["_meta"] = {"io.modelcontextprotocol/protocolVersion": version,
                        "io.modelcontextprotocol/clientCapabilities": {},
                        "io.modelcontextprotocol/clientInfo": {"name": "local-test", "version": "1"}}
+    if request_key is not None:
+        params["_meta"]["guiltek.fr/idempotencyKey"] = request_key
     body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
     request = urllib.request.Request(endpoint, json.dumps(body).encode(), headers)
     with http.open(request, timeout=30) as response:

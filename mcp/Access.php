@@ -7,7 +7,7 @@ use Mcp\Server\Exception\ToolCallException;
 /** Garde commune. Les noms de colonnes et requêtes viennent exclusivement du module. */
 final class Access
 {
-    public const VERSION = "1.16.0";
+    public const VERSION = "1.17.0";
 
     public static function can(string $module, string $right, ?string $subright = null): bool
     {
@@ -101,14 +101,14 @@ final class Access
             ."societe_commerciaux sc WHERE sc.fk_user = ".self::id((int) $user->id)."))";
     }
 
-    public static function party(int $id): void
+    public static function party(int $id, bool $forUpdate = false): void
     {
         global $user;
         if (!isModEnabled('societe') || !$user->hasRight('societe', 'lire')) {
             throw new ToolCallException('Lecture des tiers refusée.');
         }
         self::one("SELECT s.rowid FROM ".MAIN_DB_PREFIX."societe s WHERE s.rowid = ".self::id($id)
-            ." AND s.entity IN (".getEntity('societe').")".self::scope('s.rowid'));
+            ." AND s.entity IN (".getEntity('societe').")".self::scope('s.rowid'), $forUpdate);
     }
 
     /** @return array{count:int,rows:list<array<string,mixed>>} */
@@ -131,9 +131,9 @@ final class Access
     }
 
     /** @return array<string,mixed> */
-    public static function one(string $sql): array
+    public static function one(string $sql, bool $forUpdate = false): array
     {
-        return self::rows($sql, 1)['rows'][0] ?? throw new ToolCallException('Objet introuvable ou accès refusé.');
+        return self::rows($sql, 1, forUpdate: $forUpdate)['rows'][0] ?? throw new ToolCallException('Objet introuvable ou accès refusé.');
     }
 
     /** Appeler après verrouillage et contrôle du bon, avant sa clôture native. */
