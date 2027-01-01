@@ -150,7 +150,7 @@ foreach ($caps as $key => $label) {
     print '<p><label>'.$label.' <input inputmode="decimal" name="'.$key.'" value="'.dol_escape_htmltag(getDolGlobalString($key)).'"></label></p>';
 }
 print '<p>Vide pour aucun plafond, 0 pour bloquer tout montant positif. Aucun cumul par jour. En cas de plafond, une devise différente ou un montant invérifiable bloque l’opération concernée.</p>';
-print '<p>Un accord dans Dolibarr reste obligatoire pour les opérations sensibles, même sous le plafond. Voir <a href="policy.php">Autorisations</a>.</p>';
+print '<p>Les plafonds bloquent le dépassement même avec un accord web. Pour autoriser certaines actions sans retour dans Dolibarr, ouvrez <a href="confirmations.php">Confirmations</a>.</p>';
 print '<button type="submit" class="button">'.$langs->trans('Save').'</button></form></td></tr>';
 
 // URL endpoint

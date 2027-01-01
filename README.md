@@ -1,14 +1,14 @@
-# Serveur MCP pour Dolibarr · 2.4.0
+# Serveur MCP pour Dolibarr · 2.5.0
 
 Interrogez Dolibarr, préparez un devis ou rapprochez une facture de ses expéditions depuis un assistant compatible [MCP](https://modelcontextprotocol.io/). Ce module PHP utilise les classes métier de Dolibarr et le [SDK PHP officiel](https://github.com/modelcontextprotocol/php-sdk).
 
-**[Démarrer en lecture seule](docs/DEMARRAGE.md)** · [Configurer le client](docs/CLIENTS.md) · [OAuth](docs/OAUTH.md) · [Catalogue des 198 opérations](docs/CATALOGUE.md) · [Migrations](CHANGELOG.md)
+**[Démarrer en lecture seule](docs/DEMARRAGE.md)** · [Configurer le client](docs/CLIENTS.md) · [OAuth](docs/OAUTH.md) · [Catalogue des 198 opérations](docs/CATALOGUE.md) · [Confirmations](docs/DEMARRAGE.md#configurer-les-confirmations) · [Migrations](CHANGELOG.md)
 
 ## Installation et mise à jour
 
 **Dolibarr 24.0+ et PHP 8.2+**. Pour le premier essai, utilisez une instance de test et un compte interne sans droits d’administration.
 
-1. Déployez `module_mcpserver-2.4.0.zip` dans **Configuration → Modules/Applications → Déployer/Installer un module externe**. Les dépendances sont incluses. Le ZIP des sources GitHub nécessite Composer.
+1. Déployez `module_mcpserver-2.5.0.zip` dans **Configuration → Modules/Applications → Déployer/Installer un module externe**. Les dépendances sont incluses. Le ZIP des sources GitHub nécessite Composer.
 2. Activez **API REST**, **Serveur MCP** et **Tiers**. Accordez au compte de test **Accéder au serveur MCP** et la lecture des tiers.
 3. Ouvrez **Serveur MCP → Démarrage** en HTTPS. Vérifiez le diagnostic, choisissez le mode compact ou standard puis **Activer la lecture des tiers**. Ce bouton ouvre le serveur en lecture seule sur les tiers et contacts et coupe les courriels et transferts de fichiers pour toute l’entité.
 4. [Connectez le client](docs/CLIENTS.md) à l’URL affichée via HTTPS et Streamable HTTP, par clé `DOLAPIKEY` ou par [OAuth](docs/OAUTH.md). Ne communiquez jamais de clé à l’assistant.
@@ -56,7 +56,7 @@ Activez **Réglages → Mode compact (recherche à la demande)**, puis actualise
 | `dolibarr_read` | Exécuter une consultation avec `name` et `arguments`. |
 | `dolibarr_write` | Exécuter une écriture autorisée. Cet outil disparaît si aucune écriture n’est permise. |
 
-**Exigez une confirmation à chaque appel de `dolibarr_write`** en affichant l’opération et ses arguments. Pour les actes sensibles, le serveur exige aussi un [accord dans Dolibarr](docs/DEMARRAGE.md#approuver-une-opération). Le profil, les plafonds et les droits restent applicables après accord.
+**Exigez une confirmation à chaque appel de `dolibarr_write`** en affichant l’opération et ses arguments. Pour éviter un retour dans Dolibarr à chaque devis, ouvrez **Serveur MCP → Confirmations**. Sélectionnez le compte ou l’application, recherchez « devis » puis réglez `sales_validate.proposal` sur **Direct jusqu’au seuil**. Le [guide des confirmations](docs/DEMARRAGE.md#configurer-les-confirmations) détaille les priorités. Les droits, les plafonds et les contrôles métier restent applicables.
 
 ## Du devis à la facture
 

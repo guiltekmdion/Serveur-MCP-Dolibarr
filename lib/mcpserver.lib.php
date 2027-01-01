@@ -25,6 +25,7 @@ function mcpserverAdminPrepareHead()
     $h++;
 
     $head[$h++] = [dol_buildpath('/mcpserver/admin/policy.php', 1), $langs->trans('McpPermissions'), 'policy'];
+    $head[$h++] = [dol_buildpath('/mcpserver/admin/confirmations.php', 1), $langs->trans('McpConfirmations'), 'confirmations'];
 
     $head[$h][0] = dol_buildpath("/mcpserver/admin/oauth.php", 1);
     $head[$h][1] = $langs->trans("McpOAuthTab");

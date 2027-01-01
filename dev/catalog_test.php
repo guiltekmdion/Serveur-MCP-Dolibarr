@@ -4,6 +4,8 @@
 use Dolibarr\McpServer\Access;
 use Dolibarr\McpServer\CatalogDomains;
 use Dolibarr\McpServer\ToolRegistry;
+use Dolibarr\McpServer\ConfirmationRules;
+use Dolibarr\McpServer\Limits;
 use Mcp\Server\Server;
 use Mcp\Server\Transport\StreamableHttpTransport;
 use Nyholm\Psr7\ServerRequest;
@@ -111,6 +113,48 @@ verifyCompactSearch(array_map(\Mcp\Schema\Tool::fromArray(...), $full));
 require_once __DIR__.'/compact_test.php';
 compactChecks($full);
 
+// La migration conserve les confirmations existantes. Vérifier également l'intersection
+// des règles sur les différentes pièces qui partagent la même opération.
+$beforeRules = $settings;
+$defaults = [];
+$thresholds = 0;
+foreach ($full as $op => $_) {
+    if (ToolRegistry::isRead($op)) {
+        continue;
+    }
+    $defaults[] = ConfirmationRules::resolve($op);
+    $thresholds += (int) Limits::supportsApprovalThreshold($op);
+}
+verify(count($defaults) === 105 && count(array_keys($defaults, 'web', true)) === 69 && $thresholds === 12, 'Règles par défaut à réexaminer');
+$proposal = 'sales_validate.proposal';
+$settings[ConfirmationRules::key('U1', $proposal)] = 'direct';
+verify(ConfirmationRules::resolve($proposal) === 'direct' && ConfirmationRules::resolve('sales_validate.invoice') === 'web', 'Exception étendue aux autres pièces');
+$settings[ConfirmationRules::key('entity', $proposal)] = 'limit:5000';
+$settings[ConfirmationRules::key('API', $proposal)] = 'limit:500';
+verify(ConfirmationRules::resolve($proposal) === 'limit:500', 'Priorité du seuil le plus bas');
+$settings[ConfirmationRules::key('profile_custom', $proposal)] = 'web';
+verify(ConfirmationRules::resolve($proposal) === 'web', 'Accord du profil ignoré');
+$settings[ConfirmationRules::key('API', $proposal)] = 'block';
+verify(ConfirmationRules::resolve($proposal) === 'block' && ToolRegistry::available('sales_validate'), 'Interdiction partielle mal appliquée');
+$settings[ConfirmationRules::key('entity', 'sales_validate.order')] = 'block';
+$settings['MCPSERVER_POLICY'] = 'sales';
+verify(!ToolRegistry::available('sales_validate'), 'Validation montrée sans pièce autorisée');
+$settings['MCPSERVER_POLICY'] = 'accounting';
+verify(ToolRegistry::available('sales_validate'), 'Facture rendue indisponible par une règle de devis');
+$settings = $beforeRules;
+foreach (['limit:', 'limit:15', 'x', ''] as $badRule) {
+    $settings[ConfirmationRules::key('entity', 'thirdparty_delete')] = $badRule;
+    verify(!ToolRegistry::available('thirdparty_delete'), 'Une règle de suppression invalide doit bloquer');
+}
+$settings[ConfirmationRules::key('entity', 'thirdparty_delete')] = 'direct';
+$user->denied = ['societe.supprimer.'];
+verify(!ToolRegistry::available('thirdparty_delete'), 'Le mode direct a étendu les droits natifs');
+$user->denied = [];
+$settings['MCPSERVER_READONLY'] = '1';
+verify(!ToolRegistry::available('thirdparty_delete'), 'Le mode direct a levé la lecture seule');
+$settings = $beforeRules;
+echo "Confirmations par entité, profil, compte, connexion et type de pièce vérifiées.\n";
+
 $all = $settings['MCPSERVER_POLICY'];
 unset($settings['MCPSERVER_POLICY']);
 $observers = catalog('Migration sans profil');
@@ -204,7 +248,12 @@ $clientKey = 'MCPSERVER_POLICY_O'.strtoupper(MCPSERVER_OAUTH_CLIENT);
 $settings[$clientKey] = 'custom:invoice_get';
 verify(!ToolRegistry::writable() && ToolRegistry::available('invoice_get') && !ToolRegistry::available('invoice_list'), 'Restriction OAuth ignorée');
 unset($settings[$clientKey]);
+$oauthRule = ConfirmationRules::key('O'.strtoupper(MCPSERVER_OAUTH_CLIENT), 'proposal_reminder_send');
+$settings[$oauthRule] = 'direct';
+$settings[ConfirmationRules::key('API', 'proposal_reminder_send')] = 'block';
+verify(ConfirmationRules::resolve('proposal_reminder_send') === 'direct', 'Règle API appliquée à OAuth');
 define('MCPSERVER_OAUTH_READONLY', true);
+verify(!ToolRegistry::available('proposal_reminder_send'), 'Portée OAuth de lecture ignorée');
 $oauth = catalog('Tous les domaines, OAuth en lecture seule');
 verify($oauth === array_filter($full, fn ($tool) => $tool['annotations']['readOnlyHint']), 'Périmètre OAuth incorrect');
 rejectCall('proposal_reminder_send');

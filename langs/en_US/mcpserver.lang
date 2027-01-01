@@ -28,3 +28,4 @@ McpServerCompactHint=Up to six tools. Domain and permission filters still apply.
 McpPermissions=Permissions
 McpAudit=Activity log
 McpStart=Getting started
+McpConfirmations=Confirmations

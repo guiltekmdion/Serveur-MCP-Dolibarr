@@ -7,6 +7,24 @@ use Mcp\Server\Exception\ToolCallException;
 /** Montants par opération, en devise société. Les brouillons et les refus restent possibles. */
 final class Limits
 {
+    /** Seules les opérations dont le montant est revérifié sous verrou avant écriture sont éligibles. */
+    private const AMOUNT_FIELDS = [
+        'sales_validate' => 'expected_total_ttc',
+        'supplier_validate' => 'expected_total_ttc',
+        'supplier_order_approve' => 'expected_total_ttc',
+        'supplier_order_place' => 'expected_total_ttc',
+        'contract_validate' => 'expected_total_ttc',
+        'proposal_close' => 'expected_total_ttc',
+        'expense_report_status' => 'expected_total_ttc',
+        'invoice_record_transfer' => 'amount',
+        'supplier_invoice_record_transfer' => 'amount',
+        'subscription_create' => 'amount',
+        'invoice_record_payment' => 'expected_total',
+        'invoice_apply_credit' => 'expected_credit',
+    ];
+
+    private static ?float $directLimit = null;
+
     /** La chaîne vide désactive le plafond. Un zéro explicite reste une limite. */
     public static function normalize(string $value): string
     {
@@ -31,6 +49,56 @@ final class Limits
         return $value === '' ? null : (float) $value;
     }
 
+    public static function supportsApprovalThreshold(string $name): bool
+    {
+        return isset(self::AMOUNT_FIELDS[$name]);
+    }
+
+    /** @param array<string,mixed> $arguments */
+    private static function amountField(string $name, array $arguments): ?string
+    {
+        if (($name === 'proposal_close' && ($arguments['decision'] ?? '') !== 'accepted')
+            || ($name === 'expense_report_status' && ($arguments['action'] ?? '') !== 'approve')) {
+            return null;
+        }
+        if ($name === 'invoice_record_transfer' && !isset($arguments['amount'])) {
+            return 'expected_balance';
+        }
+        return self::AMOUNT_FIELDS[$name] ?? null;
+    }
+
+    /** @param array<string,mixed> $arguments */
+    public static function directAmount(string $name, array $arguments, float $threshold): bool
+    {
+        $field = self::amountField($name, $arguments);
+        $value = $field === null ? null : ($arguments[$field] ?? null);
+        return (is_int($value) || is_float($value)) && is_finite($value) && is_finite($threshold)
+            && abs($value) <= $threshold && (float) price2num($value, 'MT') === (float) $value;
+    }
+
+    /**
+     * Ne conserver le seuil que pendant le traitement de l'appel autorisé sans accord.
+     * @template T
+     * @param callable():T $execute
+     * @return T
+     */
+    public static function withDirectLimit(?float $limit, callable $execute): mixed
+    {
+        if ($limit === null) {
+            return $execute();
+        }
+        if (!is_finite($limit) || $limit < 0) {
+            throw new ToolCallException('Seuil d’accord invalide.');
+        }
+        $previous = self::$directLimit;
+        self::$directLimit = $previous === null ? $limit : min($previous, $limit);
+        try {
+            return $execute();
+        } finally {
+            self::$directLimit = $previous;
+        }
+    }
+
     /**
      * Aperçu des valeurs demandées. Le TTC d'une activation de service est connu
      * après chargement du contrat et sera contrôlé à ce moment.
@@ -39,17 +107,8 @@ final class Limits
      */
     public static function preview(string $name, array $arguments): ?array
     {
-        $field = match ($name) {
-            'sales_validate', 'supplier_validate', 'supplier_order_approve', 'supplier_order_place', 'contract_validate' => 'expected_total_ttc',
-            'proposal_close' => ($arguments['decision'] ?? '') === 'accepted' ? 'expected_total_ttc' : null,
-            'expense_report_status' => ($arguments['action'] ?? '') === 'approve' ? 'expected_total_ttc' : null,
-            'contract_service' => ($arguments['action'] ?? '') === 'activate' ? 'expected_total_ttc' : null,
-            'invoice_record_transfer' => isset($arguments['amount']) ? 'amount' : 'expected_balance',
-            'supplier_invoice_record_transfer', 'subscription_create' => 'amount',
-            'invoice_record_payment' => 'expected_total',
-            'invoice_apply_credit' => 'expected_credit',
-            default => null,
-        };
+        $field = $name === 'contract_service' && ($arguments['action'] ?? '') === 'activate'
+            ? 'expected_total_ttc' : self::amountField($name, $arguments);
         if ($field === null) {
             return null;
         }
@@ -80,7 +139,7 @@ final class Limits
     /** @param array<\ContratLigne> $lines */
     public static function contract(array $lines): void
     {
-        if (self::threshold('document') === null) {
+        if (self::$directLimit === null && self::threshold('document') === null) {
             return;
         }
         $totals = array_column($lines, 'total_ttc');
@@ -98,7 +157,7 @@ final class Limits
     public static function expense(int $id): void
     {
         global $conf;
-        if (self::threshold('document') !== null) {
+        if (self::$directLimit !== null || self::threshold('document') !== null) {
             $row = Access::one('SELECT total_ttc, multicurrency_code FROM '.MAIN_DB_PREFIX.'expensereport WHERE rowid = '
                 .Access::id($id).' AND entity = '.(int) $conf->entity);
             self::document($row['total_ttc'], $row['multicurrency_code']);
@@ -114,7 +173,7 @@ final class Limits
     private static function check(string $type, mixed $amount, mixed $currency): void
     {
         $limit = self::threshold($type);
-        if ($limit === null) {
+        if ($limit === null && self::$directLimit === null) {
             return;
         }
         $company = getDolCurrency();
@@ -123,8 +182,11 @@ final class Limits
             || (float) price2num($amount, 'MT') !== (float) $amount) {
             throw new ToolCallException('Montant non vérifiable en devise société. Opération refusée.');
         }
-        if (abs((float) $amount) > $limit) {
+        if ($limit !== null && abs((float) $amount) > $limit) {
             throw new ToolCallException('Plafond dépassé. Vérifier le montant avec le responsable dans Dolibarr.');
+        }
+        if (self::$directLimit !== null && abs((float) $amount) > self::$directLimit) {
+            throw new ToolCallException('Montant réel au-dessus du seuil d’accord. Relire la pièce avant de présenter une nouvelle demande.');
         }
     }
 }
