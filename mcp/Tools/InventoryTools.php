@@ -25,20 +25,36 @@ final class InventoryTools
         return "p.entity IN (".getEntity('product').") AND p.fk_product_type IN (".implode(',', $types).")";
     }
 
-    private function catalog(): string
+    public static function barcodeAllowed(bool $write = false): bool
+    {
+        return isModEnabled('barcode') && getDolGlobalInt('BARCODE_USE_ON_PRODUCT') && (!getDolGlobalInt('MAIN_USE_ADVANCED_PERMS')
+            || (Access::can('barcode', 'lire_advance') && (!$write || Access::can('barcode', 'creer_advance'))));
+    }
+
+    private function catalog(bool $detail = false): string
     {
         return "SELECT p.rowid AS id, p.ref, p.label, p.fk_product_type AS product_type, p.price AS price_ht,"
-            ." p.price_ttc, p.tva_tx AS vat_rate, p.tosell, p.tobuy FROM ".MAIN_DB_PREFIX."product p WHERE ".$this->types(true);
+            ." p.price_ttc, p.tva_tx AS vat_rate, p.tosell, p.tobuy, p.ref_ext"
+            .(self::barcodeAllowed() ? ", p.barcode, p.fk_barcode_type AS barcode_type_id" : "")
+            .($detail ? ", p.description, p.partnumber, p.tobatch AS batch_mode, p.price_base_type, p.weight, p.weight_units" : "")
+            ." FROM ".MAIN_DB_PREFIX."product p WHERE ".$this->types(true);
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'product_list', description: 'Chercher par référence ou libellé, type 0 produit ou 1 service. Tarifs de base.')]
-    public function products(?string $query = null, ?int $type = null, int $limit = 25, int $offset = 0): array
+    #[McpTool(name: 'product_list', description: 'Chercher par référence, référence externe ou libellé. Filtre barcode exact si le module est actif. Type 0 produit ou 1 service.')]
+    public function products(?string $query = null, ?int $type = null, int $limit = 25, int $offset = 0, ?string $barcode = null): array
     {
+        global $db;
         $sql = $this->catalog();
+        if ($barcode !== null) {
+            if (!self::barcodeAllowed()) {
+                throw new ToolCallException('Lecture des codes-barres indisponible.');
+            }
+            $sql .= " AND p.barcode = '".$db->escape(Access::text($barcode))."'";
+        }
         if ($query !== null) {
             $like = Access::like($query);
-            $sql .= " AND (p.ref LIKE $like OR p.label LIKE $like)";
+            $sql .= " AND (p.ref LIKE $like OR p.ref_ext LIKE $like OR p.label LIKE $like)";
         }
         if ($type !== null) {
             $sql .= " AND p.fk_product_type = ".$type;
@@ -47,10 +63,10 @@ final class InventoryTools
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'product_get', description: 'Consulter le prix standard HT, TTC et le taux de TVA d’un produit ou service.')]
+    #[McpTool(name: 'product_get', description: 'Consulter la fiche, le suivi par lot, le prix standard HT, TTC et la TVA d’un produit ou service.')]
     public function get(int $id): array
     {
-        return Access::one($this->catalog()." AND p.rowid = ".Access::id($id));
+        return Access::one($this->catalog(true)." AND p.rowid = ".Access::id($id));
     }
 
     private function loadProduct(int $id, string $right): \Product
@@ -167,18 +183,22 @@ final class InventoryTools
     }
 
     /** @return array<string,int> */
-    #[McpTool(name: 'product_create', description: 'Créer un produit ou service en vente avec tarif HT simple et TVA en %.')]
-    public function create(string $ref, string $label, float $price_ht, float $vat_rate, bool $service = false): array
+    #[McpTool(name: 'product_create', description: 'Créer un produit ou service avec tarif HT simple et TVA en %. track_batches active le suivi par lot à la création du produit.')]
+    public function create(string $ref, string $label, float $price_ht, float $vat_rate, bool $service = false, bool $track_batches = false): array
     {
         global $db, $user;
         Access::check($service ? 'service' : 'product', 'creer');
         $this->price($price_ht, $vat_rate);
+        if ($track_batches && ($service || !isModEnabled('productbatch') || !Access::can('stock', 'lire'))) {
+            throw new ToolCallException('Suivi par lot indisponible.');
+        }
         require_once DOL_DOCUMENT_ROOT.'/product/class/product.class.php';
         $p = new \Product($db);
         $p->ref = Access::text($ref, 128);
         $p->label = Access::text($label);
         $p->type = $service ? 1 : 0;
         $p->status = 1;
+        $p->status_batch = (int) $track_batches;
         $p->status_buy = 1;
         $p->price_base_type = 'HT';
         $p->price = $price_ht;
@@ -248,7 +268,7 @@ final class InventoryTools
     private function warehouses(): string
     {
         Access::check('stock', 'lire');
-        return "SELECT rowid AS id, ref, town, statut AS status FROM ".MAIN_DB_PREFIX."entrepot WHERE entity IN (".getEntity('stock').")";
+        return "SELECT rowid AS id, ref, description, address, zip, town, statut AS status FROM ".MAIN_DB_PREFIX."entrepot WHERE entity IN (".getEntity('stock').")";
     }
 
     /** @return array<string,mixed> */
@@ -306,7 +326,7 @@ final class InventoryTools
     #[McpTool(name: 'stock_list', description: 'Quantités physiques par produit et entrepôt. by_batch=true ne liste que les lots avec identifiants et dates de péremption, y compris les lots expirés.')]
     public function stock(?int $product_id = null, ?int $warehouse_id = null, int $limit = 25, int $offset = 0, bool $by_batch = false): array
     {
-        $fields = $by_batch ? 'b.qty AS quantity, b.rowid AS batch_id, b.batch, l.eatby, l.sellby, l.eol_date, l.scrapping_date'
+        $fields = $by_batch ? 'b.qty AS quantity, b.rowid AS batch_id, l.rowid AS lot_id, b.batch, l.eatby, l.sellby, l.eol_date, l.scrapping_date'
             : 'm.reel AS quantity';
         return Access::rows("SELECT p.rowid AS product_id, p.ref, e.rowid AS warehouse_id, e.ref AS warehouse, ".$fields
             .$this->stockQuery('product_stock', $product_id, $warehouse_id, $by_batch)
@@ -367,27 +387,204 @@ final class InventoryTools
         return $row->batch;
     }
 
+    private function initialLot(int $product, int $warehouse, int $lot): string
+    {
+        global $db, $conf;
+        Access::check('stock', 'lire');
+        $today = dol_print_date(dol_now(), '%Y-%m-%d');
+        $sql = 'SELECT batch FROM '.MAIN_DB_PREFIX.'product_lot WHERE rowid = '.Access::id($lot)
+            .' AND fk_product = '.$product.' AND entity = '.(int) $conf->entity
+            ." AND (sellby IS NULL OR sellby >= '$today') AND (eatby IS NULL OR eatby >= '$today')"
+            ." AND (eol_date IS NULL OR eol_date >= '".$db->idate(dol_now())."') AND scrapping_date IS NULL";
+        $batch = Access::rows($sql, 1, 0, true)['rows'][0]['batch'] ?? null;
+        if (!is_string($batch) || !$batch || Access::rows('SELECT b.rowid'.$this->stockQuery('product_stock', $product, $warehouse, true)
+            .' AND l.rowid = '.$lot, 1, 0, true)['count']) {
+            throw new ToolCallException('Lot absent, expiré, réformé ou déjà stocké dans cet entrepôt.');
+        }
+        return $batch;
+    }
+
     /** @return array<string,int> */
-    #[McpTool(name: 'stock_movement_create', description: 'Correction manuelle par quantité signée (+ entrée, − sortie). Confirmer la référence produit. Pour un lot existant, préciser batch_id obtenu via stock_list avec by_batch=true. Séries uniques exclues.')]
-    public function move(int $product_id, int $warehouse_id, float $quantity, string $label, string $confirm_ref, ?int $batch_id = null): array
+    #[McpTool(name: 'stock_movement_create', description: 'Correction manuelle par quantité signée (+ entrée, − sortie). Confirmer la référence produit. Pour un lot déjà stocké, préciser batch_id via stock_list avec by_batch=true. Pour la première entrée par entrepôt, utiliser lot_id. Séries uniques exclues.')]
+    public function move(int $product_id, int $warehouse_id, float $quantity, string $label, string $confirm_ref, ?int $batch_id = null, ?int $lot_id = null): array
     {
         global $db, $user;
         Access::check('stock', 'mouvement', 'creer');
         $product = $this->loadProduct($product_id, 'lire');
         $warehouse = $this->warehouse($warehouse_id);
         if ($product->ref !== $confirm_ref || $product->type != 0 || !$product->isStockManaged() || $warehouse['status'] != 1
-            || !is_finite($quantity) || $quantity == 0 || ($batch_id !== null) !== $product->hasbatch()
+            || !is_finite($quantity) || $quantity == 0 || ($batch_id !== null || $lot_id !== null) !== $product->hasbatch()
+            || ($lot_id !== null && ($batch_id !== null || $quantity <= 0))
             || ($product->hasbatch() && ((int) $product->status_batch !== 1 || !isModEnabled('productbatch')))
             || (getDolGlobalInt('PRODUIT_SOUSPRODUITS') && $product->hasFatherOrChild(1))) {
             throw new ToolCallException('Produit, entrepôt, lot ou quantité incompatible.');
         }
         require_once DOL_DOCUMENT_ROOT.'/product/stock/class/mouvementstock.class.php';
-        $id = Access::transaction(function () use ($db, $user, $product_id, $warehouse_id, $quantity, $label, $batch_id): int {
-            $batch = $this->lockBalance($product_id, $warehouse_id, $quantity, $batch_id);
+        $id = Access::transaction(function () use ($db, $user, $product_id, $warehouse_id, $quantity, $label, $batch_id, $lot_id): int {
+            $batch = $lot_id === null ? $this->lockBalance($product_id, $warehouse_id, $quantity, $batch_id)
+                : $this->initialLot($product_id, $warehouse_id, $lot_id);
             $m = new \MouvementStock($db);
             return $m->_create($user, $product_id, $warehouse_id, $quantity, $quantity > 0 ? 0 : 1, 0,
                 Access::text($label), batch: $batch, id_product_batch: $batch_id ?? 0);
         });
         return ['id' => $id];
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'product_customer_prices', description: 'Lire les tarifs spécifiques par client, périodes et remises comprises. Pour le montant applicable à une quantité, utiliser product_sell_price.')]
+    public function customerPrices(int $product_id, ?int $thirdparty_id = null, int $limit = 25, int $offset = 0): array
+    {
+        Access::check('societe', 'lire');
+        $this->get($product_id);
+        if (!getDolGlobalInt('PRODUIT_CUSTOMER_PRICES') && !getDolGlobalInt('PRODUIT_CUSTOMER_PRICES_AND_MULTIPRICES')) {
+            throw new ToolCallException('Tarifs spécifiques par client désactivés.');
+        }
+        $sql = 'SELECT t.rowid AS id, t.fk_soc AS thirdparty_id, s.nom AS customer, t.ref_customer, t.date_begin, t.date_end,'
+            .' t.price AS price_ht, t.price_ttc, t.price_base_type, t.tva_tx AS vat_rate, t.discount_percent'
+            .' FROM '.MAIN_DB_PREFIX.'product_customer_price t JOIN '.MAIN_DB_PREFIX.'societe s ON s.rowid = t.fk_soc'
+            .' WHERE t.entity IN ('.getEntity('productprice').') AND s.entity IN ('.getEntity('societe').')'
+            .' AND t.fk_product = '.$product_id.Access::scope('t.fk_soc');
+        if ($thirdparty_id !== null) {
+            Access::party($thirdparty_id);
+            $sql .= ' AND t.fk_soc = '.$thirdparty_id;
+        }
+        return Access::rows($sql.' ORDER BY t.fk_soc, t.date_begin DESC, t.rowid DESC', $limit, $offset);
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'product_price_grid', description: 'Lire les niveaux de vente actifs et les paliers de quantité pour price_level. Le niveau simple est 0, les niveaux multiples commencent à 1.')]
+    public function grid(int $product_id, ?int $price_level = null, int $limit = 25, int $offset = 0): array
+    {
+        $p = $this->loadProduct($product_id, 'lire');
+        $multi = $this->multilevel();
+        $level = $price_level ?? ($multi ? 1 : 0);
+        if ($multi ? ($level < 1 || !isset($p->multiprices[$level])) : $level !== 0) {
+            throw new ToolCallException('Niveau tarifaire indisponible.');
+        }
+        $sql = 'SELECT q.rowid AS id, q.quantity AS min_quantity, q.price_base_type, q.price, q.unitprice AS unit_price,'
+            .' q.remise_percent AS discount_percent FROM '.MAIN_DB_PREFIX.'product_price_by_qty q'
+            .' JOIN '.MAIN_DB_PREFIX.'product_price t ON t.rowid = q.fk_product_price'
+            .' WHERE t.entity IN ('.getEntity('productprice').') AND t.fk_product = '.$product_id
+            .' AND t.rowid = '.(empty($p->prices_by_qty[$level]) ? 0 : (int) $p->prices_by_qty_id[$level]);
+        return [
+            'product_id' => $product_id, 'currency' => getDolCurrency(), 'price_level' => $level,
+            'levels_ht' => $multi ? $p->multiprices : [(float) $p->price],
+            'levels_ttc' => $multi ? $p->multiprices_ttc : [(float) $p->price_ttc],
+            'tiers' => Access::rows($sql.' ORDER BY q.quantity, q.rowid', $limit, $offset),
+        ];
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'product_barcode_types', description: 'Lister les types de codes-barres configurés pour renseigner barcode_type_id sur une fiche.')]
+    public function barcodeTypes(int $limit = 25, int $offset = 0): array
+    {
+        global $conf;
+        if (!self::barcodeAllowed() || (!Access::can('product', 'lire') && !Access::can('service', 'lire'))) {
+            throw new ToolCallException('Codes-barres indisponibles.');
+        }
+        return Access::rows('SELECT rowid AS id, code, libelle AS label, example FROM '.MAIN_DB_PREFIX.'c_barcode_type'
+            .' WHERE entity IN (0,'.(int) $conf->entity.') ORDER BY rowid', $limit, $offset);
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'product_update', description: 'Modifier après accord une fiche simple, sans toucher au stock ni au tarif. Confirmer la référence actuelle. Renseigner seulement les champs à changer. Pour un code-barres, fournir aussi son type.')]
+    public function edit(int $id, string $expected_ref, ?string $label = null, ?string $description = null, ?string $ref_ext = null, ?bool $sell = null, ?bool $buy = null, ?string $barcode = null, ?int $barcode_type_id = null): array
+    {
+        Access::transaction(function () use ($id, $expected_ref, $label, $description, $ref_ext, $sell, $buy, $barcode, $barcode_type_id): int {
+            global $db, $user, $conf;
+            $sql = 'SELECT p.rowid FROM '.MAIN_DB_PREFIX.'product p WHERE '.$this->types(true)
+                .' AND p.entity = '.(int) $conf->entity.' AND p.rowid = '.Access::id($id);
+            if (!Access::rows($sql, 1, 0, true)['count'] || ($label ?? $description ?? $ref_ext ?? $sell ?? $buy ?? $barcode) === null
+                || ($barcode !== null) !== ($barcode_type_id !== null)) {
+                throw new ToolCallException('Vérifier la fiche et les champs à modifier.');
+            }
+            $p = $this->loadProduct($id, 'creer');
+            // Product::update répercute aussi des changements sur les variantes.
+            if ($p->ref !== $expected_ref || (isModEnabled('variants') && Access::rows('SELECT rowid FROM '.MAIN_DB_PREFIX
+                .'product_attribute_combination WHERE fk_product_parent = '.$id.' OR fk_product_child = '.$id, 1)['count'])) {
+                throw new ToolCallException('Confirmer la référence ou modifier les variantes dans Dolibarr.');
+            }
+            $p->oldcopy = clone $p;
+            if ($label !== null) {
+                $p->label = Access::text($label);
+            }
+            if ($description !== null) {
+                $p->description = Access::text($description, 4000);
+            }
+            if ($ref_ext !== null) {
+                $p->ref_ext = Access::text($ref_ext, 128);
+            }
+            if ($sell !== null) {
+                $p->status = (int) $sell;
+            }
+            if ($buy !== null) {
+                $p->status_buy = (int) $buy;
+            }
+            if ($barcode !== null && $barcode_type_id !== null) {
+                $barcode = Access::text($barcode, 128);
+                if (!self::barcodeAllowed(true) || in_array(strtolower($barcode), ['auto', '-1', '0'], true)
+                    || Access::rows('SELECT rowid FROM '.MAIN_DB_PREFIX.'product WHERE entity IN ('.getEntity('product').')'
+                        ." AND barcode = '".$db->escape($barcode)."' AND rowid <> ".$id, 1, 0, true)['count']) {
+                    throw new ToolCallException('Code-barres indisponible.');
+                }
+                $type = Access::one('SELECT code FROM '.MAIN_DB_PREFIX.'c_barcode_type WHERE entity IN (0,'.(int) $conf->entity.') AND rowid = '.Access::id($barcode_type_id));
+                if (!is_string($type['code'])) {
+                    throw new ToolCallException('Type de code-barres invalide.');
+                }
+                $p->barcode = $barcode;
+                $p->barcode_type = $barcode_type_id;
+                $p->barcode_type_code = $type['code'];
+            }
+            if ($p->verify() < 0 || $p->update($id, $user) <= 0 || $this->get($id)['ref'] !== $expected_ref) {
+                throw new ToolCallException('Modification de la fiche refusée.');
+            }
+            return $id;
+        });
+        return $this->get($id);
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'warehouse_update', description: 'Modifier la description ou l’adresse d’un entrepôt après confirmation de sa référence.')]
+    public function editWarehouse(int $id, string $expected_ref, ?string $description = null, ?string $address = null, ?string $zip = null, ?string $town = null): array
+    {
+        Access::check('stock', 'lire');
+        Access::check('stock', 'creer');
+        require_once DOL_DOCUMENT_ROOT.'/product/stock/class/entrepot.class.php';
+        Access::transaction(function () use ($id, $expected_ref, $description, $address, $zip, $town): int {
+            global $db, $user, $conf;
+            $sql = 'SELECT rowid FROM '.MAIN_DB_PREFIX.'entrepot WHERE entity = '.(int) $conf->entity.' AND rowid = '.Access::id($id);
+            $w = new \Entrepot($db);
+            if (!Access::rows($sql, 1, 0, true)['count'] || $w->fetch($id) <= 0 || $w->ref !== $expected_ref
+                || ($description ?? $address ?? $zip ?? $town) === null) {
+                throw new ToolCallException('Vérifier entrepôt, référence et champs à modifier.');
+            }
+            $w->oldcopy = clone $w;
+            if ($description !== null) {
+                $w->description = Access::text($description, 1000);
+            }
+            if ($address !== null) {
+                $w->address = Access::text($address);
+            }
+            if ($zip !== null) {
+                $w->zip = Access::text($zip, 10);
+            }
+            if ($town !== null) {
+                $w->town = Access::text($town, 50);
+            }
+            return $w->update($id, $user);
+        });
+        return $this->warehouse($id);
+    }
+
+    /** @return array<string,mixed> */
+    #[McpTool(name: 'product_stock', description: 'Calcul Dolibarr du stock physique et théorique global d’un produit. Pour le détail par entrepôt ou lot, appeler stock_list.')]
+    public function balance(int $product_id): array
+    {
+        Access::check('stock', 'lire');
+        $p = ProductLinksTools::product($product_id);
+        if (!$p->isStockManaged() || $p->load_stock('nobatch') < 0) {
+            throw new ToolCallException('Stock indisponible.');
+        }
+        return ['product_id' => $product_id, 'real' => (float) $p->stock_reel, 'theoretical' => (float) $p->stock_theorique];
     }
 }

@@ -19,6 +19,7 @@ parameters:
         - ../../comm
         - ../../commande
         - ../../product
+        - ../../variants
         - ../../projet
         - ../../ticket
         - ../../fichinter
