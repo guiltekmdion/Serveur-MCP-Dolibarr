@@ -91,6 +91,19 @@ function rejectCall(string $name): void
 }
 
 $full = catalog('Tous les domaines');
+// Le catalogue distribué doit rester en phase avec le SDK et le mode de chaque opération.
+$catalogue = file_get_contents(__DIR__.'/../docs/CATALOGUE.md');
+verify(str_starts_with($catalogue, '# Catalogue MCP '.Access::VERSION."\n"), 'Version du catalogue périmée');
+preg_match_all('/^\| `([a-z0-9_]+)` \| (Lecture|Écriture) \| ([^|]*)\|/mu', $catalogue, $rows, PREG_SET_ORDER);
+verify(count($rows) === count($full) && count(array_unique(array_column($rows, 1))) === count($full), 'Catalogue incomplet ou doublon');
+foreach ($rows as [, $name, $access, $parameters]) {
+    verify(isset($full[$name]) && $full[$name]['annotations']['readOnlyHint'] === ($access === 'Lecture'), 'Accès incohérent pour '.$name);
+    preg_match_all('/`([a-z0-9_]+)`/', $parameters, $matches);
+    $schema = $full[$name]['inputSchema'];
+    verify($matches[1] === array_keys($schema['properties'] ?? []), 'Paramètres incohérents pour '.$name);
+    preg_match_all('/\*\*`([a-z0-9_]+)`\*\*/', $parameters, $matches);
+    verify($matches[1] === ($schema['required'] ?? []), 'Paramètres obligatoires incohérents pour '.$name);
+}
 require_once __DIR__.'/search_test.php';
 verifyCompactSearch(array_map(\Mcp\Schema\Tool::fromArray(...), $full));
 require_once __DIR__.'/compact_test.php';
