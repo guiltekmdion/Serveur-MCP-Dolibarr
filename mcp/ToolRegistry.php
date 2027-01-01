@@ -409,6 +409,11 @@ final class ToolRegistry implements ReferenceHandlerInterface
                 if (!$request instanceof CallToolRequest || $request->name !== $reference->tool->name) {
                     throw new ToolCallException('Contexte d’écriture absent ou incohérent.');
                 }
+                if (Policy::needsApproval($request->name)) {
+                    $params = array_diff_key($arguments, ['_request' => true, '_session' => true]);
+                    Limits::preflight($request->name, $params);
+                    Approval::check($request->name, $params);
+                }
                 WriteGuard::reserve($request->getMeta());
             }
             $result = (new ReferenceHandler())->handle($reference, $arguments);

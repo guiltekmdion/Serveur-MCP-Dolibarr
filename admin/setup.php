@@ -4,6 +4,9 @@
  * \brief   Page de configuration du module mcpserver.
  */
 
+use Dolibarr\McpServer\Limits;
+use Mcp\Server\Exception\ToolCallException;
+
 if (!defined('CSRFCHECK_WITH_TOKEN')) {
     define('CSRFCHECK_WITH_TOKEN', '1');
 }
@@ -61,6 +64,31 @@ if (isset($switches[$action]) && $_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
+$caps = ['MCPSERVER_MAX_DOCUMENT' => 'Engagement par document TTC', 'MCPSERVER_MAX_PAYMENT' => 'Règlement ou imputation par opération'];
+if ($action === 'setlimits' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    require_once __DIR__.'/../vendor/autoload.php';
+    try {
+        $values = [];
+        foreach ($caps as $key => $label) {
+            if (!is_string($_POST[$key] ?? null)) {
+                throw new ToolCallException('Renseigner les deux champs ou les laisser vides.');
+            }
+            $values[$key] = Limits::normalize(trim($_POST[$key]));
+        }
+        $db->begin();
+        foreach ($values as $key => $amount) {
+            if (dolibarr_set_const($db, $key, $amount, 'chaine', 0, '', $conf->entity) <= 0) {
+                $db->rollback();
+                throw new ToolCallException('Enregistrement des plafonds impossible.');
+            }
+        }
+        $db->commit();
+        setEventMessages($langs->trans('RecordModifiedSuccessfully'), null, 'mesgs');
+    } catch (ToolCallException $e) {
+        setEventMessages($e->getMessage(), null, 'errors');
+    }
+}
+
 require_once __DIR__.'/../mcp/CatalogDomains.php';
 $domainLabels = \Dolibarr\McpServer\CatalogDomains::LABELS;
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && GETPOST('action', 'aZ09', 2) === 'setdomains') {
@@ -114,6 +142,15 @@ foreach ($domainLabels as $code => $label) {
     print $langs->trans($label).'</label> ';
 }
 print '<p class="opacitymedium">'.$langs->trans('McpDomainsLinks').'</p>';
+print '<button type="submit" class="button">'.$langs->trans('Save').'</button></form></td></tr>';
+
+print '<tr class="oddeven"><td class="valigntop">Plafonds de l’entité ('.dol_escape_htmltag(getDolCurrency()).')</td><td>';
+print '<form method="post"><input type="hidden" name="token" value="'.newToken().'"><input type="hidden" name="action" value="setlimits">';
+foreach ($caps as $key => $label) {
+    print '<p><label>'.$label.' <input inputmode="decimal" name="'.$key.'" value="'.dol_escape_htmltag(getDolGlobalString($key)).'"></label></p>';
+}
+print '<p>Vide pour aucun plafond, 0 pour bloquer tout montant positif. Aucun cumul par jour. En cas de plafond, une devise différente ou un montant invérifiable bloque l’opération concernée.</p>';
+print '<p>Un accord dans Dolibarr reste obligatoire pour les opérations sensibles, même sous le plafond. Voir <a href="policy.php">Autorisations</a>.</p>';
 print '<button type="submit" class="button">'.$langs->trans('Save').'</button></form></td></tr>';
 
 // URL endpoint

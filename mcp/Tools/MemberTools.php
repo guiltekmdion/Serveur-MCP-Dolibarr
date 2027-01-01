@@ -3,6 +3,7 @@
 namespace Dolibarr\McpServer\Tools;
 
 use Dolibarr\McpServer\Access;
+use Dolibarr\McpServer\Limits;
 use Mcp\Server\Capability\Attribute\McpTool;
 use Mcp\Server\Exception\ToolCallException;
 
@@ -126,6 +127,7 @@ final class MemberTools
                     ." AND (datef IS NULL OR datef >= '".$start_date."')", 1, forUpdate: true)['count']) {
                 throw new ToolCallException('Vérifier les cotisations existantes, le tarif et la durée du type d’adhésion.');
             }
+            Limits::payment($amount);
             $sub = new \Subscription($db);
             $sub->fk_adherent = $member_id;
             $sub->dateh = $start;

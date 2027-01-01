@@ -4,6 +4,7 @@ namespace Dolibarr\McpServer\Tools;
 
 use Mcp\Server\Exception\ToolCallException;
 use Dolibarr\McpServer\Access;
+use Dolibarr\McpServer\Limits;
 use Dolibarr\McpServer\Subtotals;
 use Mcp\Server\Capability\Attribute\McpTool;
 use Mcp\Server\Capability\Attribute\Schema;
@@ -565,6 +566,7 @@ final class SalesTools
                 throw new ToolCallException('Classer le devis en devise étrangère dans Dolibarr.');
             }
             if ($status === \Propal::STATUS_SIGNED) {
+                Limits::document($doc->total_ttc, $doc->multicurrency_code);
                 $this->checkValidity($doc, true);
                 Subtotals::check($doc);
                 if (isModEnabled('workflow') && isModEnabled('order') && getDolGlobalString('WORKFLOW_PROPAL_AUTOCREATE_ORDER')) {
@@ -740,6 +742,7 @@ final class SalesTools
                 }
                 $this->checkValidity($doc, false);
             }
+            Limits::document($doc->total_ttc, $doc->multicurrency_code ?? null);
             if ($doc->total_ttc < 0 && !getDolGlobalString(match (true) {
                 $doc instanceof \Propal => 'PROPAL_ENABLE_NEGATIVE',
                 $doc instanceof \Commande => 'ORDER_ENABLE_NEGATIVE',

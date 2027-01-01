@@ -12,3 +12,4 @@ python3 -m compileall -q dev
 bash -n dev/package.sh
 php dev/catalog_test.php "$htdocs"
 php dev/write_guard_test.php
+php dev/limits_test.php "$htdocs"
