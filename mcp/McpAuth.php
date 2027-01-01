@@ -49,6 +49,7 @@ class McpAuth
             }
             define('MCPSERVER_OAUTH_READONLY', !$grant['write']);
             define('MCPSERVER_OAUTH_FAMILY', $grant['family']);
+            define('MCPSERVER_OAUTH_CLIENT', $grant['client']);
             return $account;
         }
         if (empty($apikey)) {

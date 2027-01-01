@@ -204,16 +204,17 @@ final class Repository implements ClientRepositoryInterface, ScopeRepositoryInte
         return false;
     }
 
-    /** @return array{user:int,write:bool,family:string}|null */
+    /** @return array{user:int,write:bool,family:string,client:string}|null */
     public static function resolve(string $bearer): ?array
     {
-        $row = Access::rows('SELECT fk_user, can_write, family FROM '.MAIN_DB_PREFIX.'mcpserver_token WHERE '
+        $row = Access::rows('SELECT fk_user, can_write, family, client_id FROM '.MAIN_DB_PREFIX.'mcpserver_token WHERE '
             .self::condition('access', $bearer).' AND consumed = 0 AND expires_at > '.time()
             .' AND EXISTS (SELECT 1 FROM '.MAIN_DB_PREFIX.'mcpserver_client c WHERE c.entity = '.Settings::entity()
             .' AND c.client_id = '.MAIN_DB_PREFIX.'mcpserver_token.client_id)', 1)['rows'][0] ?? null;
-        if (!$row || !is_numeric($row['fk_user']) || !is_string($row['family']) || !preg_match('/^[a-f0-9]{32}$/D', $row['family'])) {
+        if (!$row || !is_string($row['client_id']) || !preg_match('/^[a-f0-9]{32}$/D', $row['client_id'])
+            || !is_numeric($row['fk_user']) || !is_string($row['family']) || !preg_match('/^[a-f0-9]{32}$/D', $row['family'])) {
             return null;
         }
-        return ['user' => (int) $row['fk_user'], 'write' => (bool) $row['can_write'], 'family' => $row['family']];
+        return ['user' => (int) $row['fk_user'], 'write' => (bool) $row['can_write'], 'family' => $row['family'], 'client' => $row['client_id']];
     }
 }

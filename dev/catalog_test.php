@@ -90,6 +90,8 @@ function rejectCall(string $name): void
     verify(isset($reply['error']), 'Appel non bloqué : '.$name);
 }
 
+$existing = array_keys(iterator_to_array(ToolRegistry::definitions()));
+$settings['MCPSERVER_POLICY'] = 'custom:'.implode(',', $existing);
 $full = catalog('Tous les domaines');
 // Le catalogue distribué doit rester en phase avec le SDK et le mode de chaque opération.
 $catalogue = file_get_contents(__DIR__.'/../docs/CATALOGUE.md');
@@ -108,6 +110,24 @@ require_once __DIR__.'/search_test.php';
 verifyCompactSearch(array_map(\Mcp\Schema\Tool::fromArray(...), $full));
 require_once __DIR__.'/compact_test.php';
 compactChecks($full);
+
+$all = $settings['MCPSERVER_POLICY'];
+unset($settings['MCPSERVER_POLICY']);
+$observers = catalog('Migration sans profil');
+verify(count($observers) === 93 && !ToolRegistry::writable(), 'Des écritures sont ouvertes par défaut');
+$settings['MCPSERVER_POLICY'] = 'drafts';
+verify(ToolRegistry::available('proposal_add_line') && ToolRegistry::available('sales_add_subtotal'), 'Préparation interdite');
+foreach (['sales_validate', 'sales_to_draft', 'proposal_close', 'thirdparty_delete', 'invoice_record_payment', 'proposal_reminder_send'] as $name) {
+    verify(!ToolRegistry::available($name), 'Droit hors brouillon : '.$name);
+}
+$settings['MCPSERVER_POLICY_U1'] = 'custom:proposal_create,proposal_close';
+verify(ToolRegistry::available('proposal_create') && !ToolRegistry::available('proposal_close') && !ToolRegistry::available('proposal_get'), 'Profil étendu par le compte');
+$settings['MCPSERVER_POLICY_API'] = 'observer';
+verify(!ToolRegistry::writable(), 'Restriction par clé ignorée');
+unset($settings['MCPSERVER_POLICY_U1'], $settings['MCPSERVER_POLICY_API']);
+$settings['MCPSERVER_POLICY'] = 'inconnu';
+verify(!ToolRegistry::available('thirdparty_list') && !ToolRegistry::writable(), 'Profil inconnu permissif');
+$settings['MCPSERVER_POLICY'] = $all;
 foreach (glob(__DIR__.'/../mcp/Tools/*Tools.php') as $path) {
     $class = new ReflectionClass('Dolibarr\\McpServer\\Tools\\'.basename($path, '.php'));
     foreach ($class->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
@@ -179,6 +199,11 @@ verify(CatalogDomains::selected() === [], 'Configuration inconnue trop permissiv
 $settings['MCPSERVER_DOMAINS'] = 'all';
 $settings['MCPSERVER_READONLY'] = '0';
 $user->denied = [];
+define('MCPSERVER_OAUTH_CLIENT', str_repeat('a', 32));
+$clientKey = 'MCPSERVER_POLICY_O'.strtoupper(MCPSERVER_OAUTH_CLIENT);
+$settings[$clientKey] = 'custom:invoice_get';
+verify(!ToolRegistry::writable() && ToolRegistry::available('invoice_get') && !ToolRegistry::available('invoice_list'), 'Restriction OAuth ignorée');
+unset($settings[$clientKey]);
 define('MCPSERVER_OAUTH_READONLY', true);
 $oauth = catalog('Tous les domaines, OAuth en lecture seule');
 verify($oauth === array_filter($full, fn ($tool) => $tool['annotations']['readOnlyHint']), 'Périmètre OAuth incorrect');

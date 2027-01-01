@@ -1,14 +1,14 @@
-# Serveur MCP pour Dolibarr · 2.0.0
+# Serveur MCP pour Dolibarr · 2.1.0
 
 Module PHP natif pour interroger et piloter Dolibarr depuis un client [MCP](https://modelcontextprotocol.io/). Le serveur utilise les classes métier de l’ERP et le [SDK PHP officiel](https://github.com/modelcontextprotocol/php-sdk). Il n’embarque ni agent autonome ni service Node.
 
 **[Mode compact](#mode-compact)** · **[Recette du socle 1.7](docs/RECETTE-1.7.md)** · **[Connexion OAuth](docs/OAUTH.md)** · **[Opérations avancées et limites de l’API](docs/API-24.md)** · **[Catalogue des 198 outils](docs/CATALOGUE.md)** · **[Audit des 50 cas](docs/AUDIT-MCP.md)** · **[Démo et tests](https://github.com/guiltekmdion/Serveur-MCP-Dolibarr/tree/main/demo)**
 
-Dernières versions · [Qualité 1.16 à 2.0](docs/QUALITE.md) · [1.15](docs/V115.md) · [1.14](docs/V114.md) · [1.13](docs/V113.md) · [1.12](docs/V112.md) · [1.11](docs/V111.md) · [1.10](docs/V110.md) · [1.9](docs/V19.md) · [1.8](docs/V18.md)
+Dernières versions · [Qualité 1.16 à 2.1](docs/QUALITE.md) · [1.15](docs/V115.md) · [1.14](docs/V114.md) · [1.13](docs/V113.md) · [1.12](docs/V112.md) · [1.11](docs/V111.md) · [1.10](docs/V110.md) · [1.9](docs/V19.md) · [1.8](docs/V18.md)
 
 ## Installation et mise à jour
 
-La version 2.0 requiert **Dolibarr 24.0 ou ultérieur et PHP 8.2 ou ultérieur**. La recette est réalisée sur Dolibarr 24.0.4. Pour une installation depuis les sources, utiliser Composer 2.
+La version 2.1 requiert **Dolibarr 24.0 ou ultérieur et PHP 8.2 ou ultérieur**. La recette est réalisée sur Dolibarr 24.0.4. Pour une installation depuis les sources, utiliser Composer 2.
 
 ```bash
 cd htdocs/custom
@@ -20,13 +20,15 @@ composer check-platform-reqs --no-dev
 
 Pour une mise à jour, remplacer les fichiers du module puis exécuter les deux commandes Composer dans son répertoire. Reconnecter les clients pour rafraîchir le catalogue. Le SDK 0.10 prend en charge les sessions MCP 2025-11-25 et les requêtes autonomes 2026-07-28.
 
-Pour fabriquer le paquet installable depuis les sources, lancer `bash dev/package.sh /tmp/distribution` avec Composer, zip et unzip. L’archive `module_mcpserver-2.0.0.zip` contient les dépendances de production. Installer cette archive dans Dolibarr via **Configuration → Modules/Applications → Déployer/Installer un module externe**.
+Pour fabriquer le paquet installable depuis les sources, lancer `bash dev/package.sh /tmp/distribution` avec Composer, zip et unzip. L’archive `module_mcpserver-2.1.0.zip` contient les dépendances de production. Installer cette archive dans Dolibarr via **Configuration → Modules/Applications → Déployer/Installer un module externe**.
 
 1. Activer **API REST**, **Serveur MCP** et les modules métier nécessaires.
 2. Attribuer **Accéder au serveur MCP** et les droits métier utiles à chaque utilisateur. Réserver les comptes d’automatisation à leur usage.
-3. Dans les réglages de **Serveur MCP**, sélectionner les domaines utiles et activer le point d’accès. Commencer en lecture seule.
+3. Dans **Serveur MCP → Réglages**, sélectionner les domaines utiles et activer le point d’accès. Commencer en lecture seule avec le profil **Observateur**.
 4. Connecter un client compatible Streamable HTTP à `https://<hôte>/custom/mcpserver/mcp/server.php`. Ajouter le préfixe de l’installation avant `/custom` si nécessaire. Choisir l’une des deux méthodes de connexion ci-dessous.
 5. Contrôler `server_info`, puis `thirdparty_list` avec `{"limit": 5}` si le domaine des tiers est activé. Vérifier les droits avec un compte restreint avant d’ouvrir les écritures.
+
+**À partir de la 2.1**, une entité sans profil explicite passe en observation, même si les écritures étaient ouvertes auparavant. Choisir le [profil](docs/QUALITE.md#profils) avant de réactiver les automatismes. Les permissions natives restent applicables.
 
 **Migration vers la 2.0** — Reconnecter les clients pour rafraîchir le catalogue. Le mode compact reste optionnel et les paramètres OAuth sont conservés. Les clients qui valident une facture depuis une expédition doivent gérer la confirmation distincte de l’écart TTC final. Un appel de vente avec un type ou une décision hors liste est refusé dès la validation du schéma.
 

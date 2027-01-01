@@ -26,7 +26,7 @@ class modMcpServer extends DolibarrModules
         $this->name = (string) preg_replace('/^mod/i', '', get_class($this));
         $this->description = "Serveur MCP natif pour Dolibarr (SDK MCP PHP officiel)";
         $this->descriptionlong = "Expose les donnees Dolibarr aux agents IA via le Model Context Protocol, avec les droits natifs, par clé API ou OAuth optionnel.";
-        $this->version = '2.0.0';
+        $this->version = '2.1.0';
         $this->const_name = 'MAIN_MODULE_'.strtoupper($this->name);
         $this->picto = 'generic';
 
@@ -53,6 +53,8 @@ class modMcpServer extends DolibarrModules
         $this->const[5] = array('MCPSERVER_OAUTH_ENABLED', 'chaine', '0', 'OAuth optionnel', 0, 'current', 1);
         $this->const[6] = array('MCPSERVER_DOMAINS', 'chaine', 'all', 'Domaines exposés', 0, 'current', 1);
         $this->const[7] = array('MCPSERVER_COMPACT', 'chaine', '0', 'Catalogue compact', 0, 'current', 1);
+
+        $this->const[8] = array('MCPSERVER_POLICY', 'chaine', 'observer', 'Profil maximum de l’entité', 0, 'current', 1);
 
         // Boxes / cronjobs : aucun
         $this->boxes = array();

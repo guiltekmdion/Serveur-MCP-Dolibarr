@@ -64,3 +64,22 @@ Après avoir actualisé le catalogue du client, vérifier `server_info` avec un 
 Avant de réactiver les automatismes, adapter les appels de suppression de tiers et de validation de factures de livraison. Vérifier le traitement des refus de schéma, des avertissements et de la reprise réseau sur une copie de test. L’envoi de relances doit rester désactivé sur une démo, sauf si un transport de capture strictement local a été installé et vérifié.
 
 Pour vérifier la lecture seule, activer ce réglage sur la démo sans envoi et lancer `python3 dev/readonly_test.py` puis, sur la configuration compacte, `python3 dev/readonly_test.py --compact`. Le nombre de lectures disponibles dépend des modules et tarifs actifs. Le test exige que chaque écriture du catalogue soit masquée et inaccessible. Il ne modifie aucun réglage.
+
+<a id="profils"></a>
+## 2.1 — Autorisations
+
+Dans **Configuration → Modules/Applications → Serveur MCP → Autorisations**, partir de l’entité entière et choisir le maximum nécessaire. Les réglages de domaines, les droits natifs, le périmètre commercial et la portée OAuth s’appliquent en plus. La lecture seule globale est prioritaire. Sans profil enregistré, y compris après migration, aucune écriture n’est permise.
+
+| Profil | Périmètre maximal |
+|---|---|
+| Observateur | Lectures des domaines autorisés |
+| Assistant commercial | Lectures commerciales et préparation de devis, commandes et factures clients en brouillon. Aucune validation, suppression, décision ni relance |
+| Commercial | Préparation, conversion et validation des devis et commandes, décision sur devis, génération de documents et relances si activées |
+| Comptabilité | Lecture commerciale et financière, création de factures, validation de factures clients, règlements et avoirs |
+| Personnalisé | Liste positive des opérations cochées. Vérifier les lectures utiles avant d’autoriser une écriture |
+
+Pour réduire les accès, afficher la règle par identifiant utilisateur, par application OAuth enregistrée ou pour toutes les clés API. Choisir un profil puis enregistrer. L’accès effectif correspond à l’intersection des règles. Une restriction sur les clés s’applique à toutes les connexions par clé de cette entité. Seul OAuth distingue chaque application authentifiée. « Hériter » retire la restriction supplémentaire.
+
+Pour affiner un modèle, l’enregistrer puis ouvrir « Personnaliser les opérations », modifier les cases et choisir **Personnalisé**. Les suppressions et fusions sont absentes des profils prédéfinis. Une autorisation filtrée par opération ne masque pas les données liées dans les résultats d’autres opérations. Les informations serveur et l’aide filtrée restent accessibles selon les droits. Reconnecter le client pour rafraîchir la liste et vérifier `server_info`.
+
+Sur une démo jetable uniquement, `MCPSERVER_DEMO=1 php dev/demo_policy.php` imprime la liste exhaustive à utiliser comme valeur de `MCPSERVER_POLICY` pour la recette complète. Ne pas utiliser cette liste en production. Sur une démo neuve sans profil et avec les écritures globales ouvertes, `python3 dev/policy_test.py --write-demo` teste le formulaire et les droits. Le compte de démo doit avoir le mot de passe de démonstration et la clé de la recette.
