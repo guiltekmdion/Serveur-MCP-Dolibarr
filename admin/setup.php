@@ -5,6 +5,7 @@
  */
 
 use Dolibarr\McpServer\Limits;
+use Dolibarr\McpServer\SalesReview;
 use Mcp\Server\Exception\ToolCallException;
 
 if (!defined('CSRFCHECK_WITH_TOKEN')) {
@@ -65,21 +66,38 @@ if (isset($switches[$action]) && $_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $caps = ['MCPSERVER_MAX_DOCUMENT' => 'Engagement par document TTC', 'MCPSERVER_MAX_PAYMENT' => 'Règlement ou imputation par opération'];
-if ($action === 'setlimits' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+$salesSwitches = [
+    'MCPSERVER_STRICT_SALES' => 'Exiger l’identité du client, la référence des articles du catalogue et la révision du brouillon',
+    'MCPSERVER_BLOCK_LOSS' => 'Bloquer la validation si une ligne est vendue sous son coût connu',
+];
+if (in_array($action, ['setlimits', 'setsalesguard'], true) && $_SERVER['REQUEST_METHOD'] === 'POST') {
     require_once __DIR__.'/../vendor/autoload.php';
     try {
         $values = [];
-        foreach ($caps as $key => $label) {
-            if (!is_string($_POST[$key] ?? null)) {
-                throw new ToolCallException('Renseigner les deux champs ou les laisser vides.');
+        if ($action === 'setsalesguard') {
+            foreach ($salesSwitches as $key => $label) {
+                if (!in_array($_POST[$key] ?? null, ['0', '1'], true)) {
+                    throw new ToolCallException('Choisir Oui ou Non pour chaque contrôle.');
+                }
+                $values[$key] = $_POST[$key];
             }
-            $values[$key] = Limits::normalize(trim($_POST[$key]));
+            if (!is_string($_POST['MCPSERVER_MAX_DISCOUNT'] ?? null)) {
+                throw new ToolCallException('Renseigner le plafond de remise ou laisser le champ vide.');
+            }
+            $values['MCPSERVER_MAX_DISCOUNT'] = SalesReview::normalizeDiscount($_POST['MCPSERVER_MAX_DISCOUNT']);
+        } else {
+            foreach ($caps as $key => $label) {
+                if (!is_string($_POST[$key] ?? null)) {
+                    throw new ToolCallException('Renseigner les deux champs ou les laisser vides.');
+                }
+                $values[$key] = Limits::normalize(trim($_POST[$key]));
+            }
         }
         $db->begin();
         foreach ($values as $key => $amount) {
             if (dolibarr_set_const($db, $key, $amount, 'chaine', 0, '', $conf->entity) <= 0) {
                 $db->rollback();
-                throw new ToolCallException('Enregistrement des plafonds impossible.');
+                throw new ToolCallException('Enregistrement des réglages impossible.');
             }
         }
         $db->commit();
@@ -151,6 +169,20 @@ foreach ($caps as $key => $label) {
 }
 print '<p>Vide pour aucun plafond, 0 pour bloquer tout montant positif. Aucun cumul par jour. En cas de plafond, une devise différente ou un montant invérifiable bloque l’opération concernée.</p>';
 print '<p>Les plafonds bloquent le dépassement même avec un accord web. Pour autoriser certaines actions sans retour dans Dolibarr, ouvrez <a href="confirmations.php">Confirmations</a>.</p>';
+print '<button type="submit" class="button">'.$langs->trans('Save').'</button></form></td></tr>';
+
+print '<tr class="oddeven"><td class="valigntop">Ventes de l’entité</td><td>';
+print '<form method="post"><input type="hidden" name="token" value="'.newToken().'"><input type="hidden" name="action" value="setsalesguard">';
+foreach ($salesSwitches as $key => $label) {
+    print '<p><label>'.$label.' <select name="'.$key.'">';
+    foreach ([0 => 'Non', 1 => 'Oui'] as $value => $text) {
+        print '<option value="'.$value.'"'.(getDolGlobalString($key, '0') === (string) $value ? ' selected' : '').'>'.$text.'</option>';
+    }
+    print '</select></label></p>';
+}
+print '<p><label>Remise maximale par ligne (%) <input inputmode="decimal" name="MCPSERVER_MAX_DISCOUNT" value="'.dol_escape_htmltag(getDolGlobalString('MCPSERVER_MAX_DISCOUNT')).'"></label> De 0 à 100, vide pour désactiver.</p>';
+print '<p>Le mode strict exige une relecture avant validation, même si le TTC reste identique. Vérifiez la compatibilité des clients MCP existants avant de l’activer.</p>';
+print '<p>Les limites de remise et de marge s’appliquent à la validation MCP des devis, commandes et factures clients standard. Un coût absent ou nul ne permet pas de vérifier la marge. Si le blocage des ventes à perte est actif, un compte sans accès aux marges ne peut pas valider ces pièces par MCP.</p>';
 print '<button type="submit" class="button">'.$langs->trans('Save').'</button></form></td></tr>';
 
 // URL endpoint

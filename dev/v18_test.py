@@ -11,7 +11,7 @@ def main():
     contact = call("contact_create", thirdparty_id=party, lastname="Édition")["id"]
     outsider = call("thirdparty_create", name="Autre " + token, client=1)["id"]
     foreign = call("contact_create", thirdparty_id=outsider, lastname="Autre")["id"]
-    product = call("product_create", ref="L" + token, label="Article", price_ht=25, vat_rate=20)["id"]
+    product = call("product_create", ref="L" + token, label="Article L" + token, price_ht=25, vat_rate=20)["id"]
     for kind in ("proposal", "order", "invoice"):
         doc = call(kind + "_create", thirdparty_id=party)
         key = dict(id=doc["id"], kind=kind)

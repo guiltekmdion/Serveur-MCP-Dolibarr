@@ -222,7 +222,9 @@ class Demo:
         assert tokens["scope"] == READ
         self.exchange(client, dict(grant_type="refresh_token", refresh_token=tokens["refresh_token"],
                                    resource=self.resource, scope=WRITE), "invalid_scope")
-        assert self.tools(tokens["access_token"]) == {name: ro for name, ro in catalog.items() if ro}
+        # Une connexion sans écriture ne peut pas en demander l’aperçu.
+        readable = {name: ro for name, ro in catalog.items() if ro and name != "dolibarr_preview"}
+        assert self.tools(tokens["access_token"]) == readable
         access = tokens["access_token"]
         inputs = {"name": "Écriture OAuth interdite"}
         denied = self.rpc(access, name="thirdparty_create", arguments=inputs, status=400)

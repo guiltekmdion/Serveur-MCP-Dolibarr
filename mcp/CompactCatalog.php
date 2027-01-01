@@ -43,7 +43,7 @@ final class CompactCatalog
         $call = $selection;
         $call['properties']['arguments'] = ['type' => 'object'];
         $builder->addTool([$this, 'search'], name: 'dolibarr_search',
-            description: 'Chercher des opérations Dolibarr par besoin ou nom. Sans query, parcourir le catalogue avec next_offset. Lire ensuite dolibarr_describe.',
+            description: 'Chercher uniquement des opérations par besoin ou nom. Aucune fiche client ou produit n’est interrogée. Sans query, parcourir avec next_offset. Lire ensuite dolibarr_describe.',
             annotations: $read, inputSchema: ['type' => 'object', 'properties' => [
                 'query' => ['type' => 'string', 'maxLength' => 512],
                 'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 20, 'default' => 10],
@@ -53,7 +53,7 @@ final class CompactCatalog
             description: 'Obtenir le schéma exact et les précautions d’une opération Dolibarr avant son appel.',
             annotations: $read, inputSchema: $selection);
         $builder->addTool([$this, 'read'], name: 'dolibarr_read',
-            description: 'Exécuter une consultation Dolibarr (readOnlyHint=true) avec le nom exact et les arguments de dolibarr_describe.',
+            description: 'Consulter des données (readOnlyHint=true). Fournir name et placer tous les paramètres dans arguments, par exemple {"name":"server_info","arguments":{}}.',
             annotations: $read, inputSchema: $call);
         if ($this->canWrite) {
             $builder->addTool([$this, 'write'], name: 'dolibarr_write',
@@ -66,7 +66,16 @@ final class CompactCatalog
     /** @return array<string,mixed> */
     public function search(string $query = '', int $limit = 10, int $offset = 0): array
     {
-        return CompactSearch::search($this->index, $query, $limit, $offset);
+        $page = CompactSearch::search($this->index, $query, $limit, $offset);
+        if ($page['total'] === 0 && trim($query) !== '') {
+            $page['hint'] = 'Aucune opération trouvée. Aucune donnée métier recherchée. Ne pas conclure qu’une fiche est absente.';
+            foreach (['thirdparty_list' => 'client', 'product_list' => 'article'] as $name => $label) {
+                if (isset($this->index[$name])) {
+                    $page['hint'] .= ' Pour un '.$label.', appeler dolibarr_read avec {"name":"'.$name.'","arguments":{"query":"…"}}.';
+                }
+            }
+        }
+        return $page;
     }
 
     public function describe(string $name): Tool

@@ -43,7 +43,11 @@ def references():
 
 
 def deletions(token):
-    party = call("thirdparty_create", name="Suppression " + token)["id"]
+    create = dict(name="Suppression " + token)
+    preview = call("dolibarr_preview", operation="thirdparty_create", parameters=create)
+    assert preview["executed"] is False and preview["operation"] == "thirdparty_create"
+    assert not call("thirdparty_list", query=create["name"])["rows"]
+    party = call("thirdparty_create", **create)["id"]
     assert call("thirdparty_get", id=party)["name"] == "Suppression " + token
     if args.compact:
         integration.invalid_call("dolibarr_write", name="thirdparty_delete", arguments={"id": party})
@@ -127,7 +131,8 @@ def main():
     assert not info["read_only"] and not info["email_enabled"]
     catalog = integration.catalog()
     # Profil historique de la 1.7. Les scénarios complémentaires sont dans dev/v1*_test.py.
-    assert len(catalog) >= 103, "Activer tous les domaines de la démo, les sous-totaux et les deux options PDF"
+    assert len(catalog) >= 105, "Activer tous les domaines de la démo, les sous-totaux et les deux options PDF"
+    assert catalog["dolibarr_preview"]["annotations"]["readOnlyHint"] is True
     disabled_email()
     references()
     token = uuid.uuid4().hex[:10]
@@ -141,9 +146,10 @@ def main():
                   inventory_test, documents_test, subtotals_test]:
         integration.token = uuid.uuid4().hex[:10]
         suite.main()
-    assert set(tested) <= set(catalog) and len(set(tested) - {'shipment_close'}) == 103 and 'shipment_close' in tested, sorted(set(tested) - set(catalog))
+    additions = {"shipment_close", "dolibarr_preview"}
+    assert additions <= set(tested) <= set(catalog) and len(set(tested) - additions) == 103, sorted(set(tested) - set(catalog))
     mode = "compact" if args.compact else "standard"
-    print(f"Mode {mode} — {len(tested)} opérations exercées avec la clôture des expéditions, {sum(tested.values())} succès et {sum(rejected.values())} refus attendus.")
+    print(f"Mode {mode} — {len(tested)} opérations exercées, {sum(tested.values())} succès et {sum(rejected.values())} refus attendus.")
     if args.report:
         encoded = json.dumps(catalog, sort_keys=True, separators=(",", ":")).encode()
         print(json.dumps({"mode": mode, "catalog_sha256": hashlib.sha256(encoded).hexdigest(),

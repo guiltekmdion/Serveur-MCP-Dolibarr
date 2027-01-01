@@ -118,7 +118,7 @@ final class CompactSearch
         }
         // Une demande de consultation ne doit pas suggérer une écriture,
         // même si le document demandé est absent du catalogue autorisé.
-        $read = isset($terms['get']) || isset($terms['list'])
+        $read = isset($terms['preview']) || isset($terms['get']) || isset($terms['list'])
             || preg_match('/^(?:quels?|quelles?|combien|quand|où en|ou en)\b/u', $query);
         if (isset($terms['proposal'], $terms['date'], $terms['limite'])) {
             $terms['validity'] = true;
@@ -182,6 +182,18 @@ final class CompactSearch
         // les lectures passent en premier, puis le tri stable conserve l’ordre alphabétique.
         $scores = $multi ?: $scores;
         arsort($scores, SORT_NUMERIC);
+        // Pour une simulation, garder l’aperçu pertinent même si le nom du document
+        // donne un meilleur score à une autre consultation.
+        if (isset($terms['preview'])) {
+            $preview = match (true) {
+                isset($terms['reminder']) => 'proposal_reminder_preview',
+                isset($terms['shipment'], $terms['invoice']) => 'shipment_billing_preview',
+                default => 'dolibarr_preview',
+            };
+            if (isset($tools[$preview])) {
+                $scores = [$preview => 0] + $scores;
+            }
+        }
         return array_keys($scores);
     }
 }

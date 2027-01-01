@@ -187,7 +187,7 @@ $settings['MCPSERVER_DOMAINS'] = 'all';
 verify(CatalogDomains::selected() === array_keys(CatalogDomains::LABELS), 'Sélection complète incorrecte');
 $settings['MCPSERVER_DOMAINS'] = 'crm';
 $crm = catalog('Tiers et contacts');
-verify(count($crm) === 13 && isset($crm['thirdparty_get'], $crm['contact_create'], $crm['server_info'], $crm['dolibarr_help']), 'Profil CRM incorrect');
+verify(count($crm) === 14 && isset($crm['dolibarr_preview'], $crm['thirdparty_get'], $crm['contact_create'], $crm['server_info'], $crm['dolibarr_help']), 'Profil CRM incorrect');
 rejectCall('invoice_list');
 $user->denied = ['societe.creer.', 'societe.supprimer.', 'societe.contact.creer', 'societe.contact.supprimer'];
 verify(count(catalog('Tiers et contacts sans droit de modification')) === 6, 'Droits de modification ignorés');
@@ -255,7 +255,9 @@ verify(ConfirmationRules::resolve('proposal_reminder_send') === 'direct', 'Règl
 define('MCPSERVER_OAUTH_READONLY', true);
 verify(!ToolRegistry::available('proposal_reminder_send'), 'Portée OAuth de lecture ignorée');
 $oauth = catalog('Tous les domaines, OAuth en lecture seule');
-verify($oauth === array_filter($full, fn ($tool) => $tool['annotations']['readOnlyHint']), 'Périmètre OAuth incorrect');
+$readOnly = array_filter($full, fn ($tool) => $tool['annotations']['readOnlyHint']);
+unset($readOnly['dolibarr_preview']);
+verify($oauth === $readOnly, 'Périmètre OAuth incorrect');
 rejectCall('proposal_reminder_send');
 
 compareCompactCatalog($oauth, 'OAuth lecture seule');

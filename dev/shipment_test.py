@@ -10,7 +10,7 @@ def main():
     assert not info["read_only"] and not info["email_enabled"]
     party = call("thirdparty_create", name="Expédition " + token, client=1)["id"]
     warehouse = call("warehouse_create", ref="WH" + token)["id"]
-    product = call("product_create", ref=token, label="Produit", price_ht=10, vat_rate=20)["id"]
+    product = call("product_create", ref=token, label="Produit " + token, price_ht=10, vat_rate=20)["id"]
     stock = dict(product_id=product, warehouse_id=warehouse)
     move = dict(**stock, label="Stock démo", confirm_ref=token)
     call("stock_movement_create", **move, quantity=6)

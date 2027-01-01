@@ -61,6 +61,9 @@ final class Policy
         if (!in_array($profile, self::PRESETS, true)) {
             return false;
         }
+        if ($name === 'dolibarr_preview') {
+            return $profile !== 'observer';
+        }
         if (ToolRegistry::isRead($name)) {
             if ($profile === 'observer') {
                 return true;

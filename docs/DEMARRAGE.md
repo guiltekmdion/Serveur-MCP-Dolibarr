@@ -65,6 +65,37 @@ Dans **Réglages → Plafonds de l’entité**, saisissez les montants en devise
 
 Le contrôle porte sur la valeur absolue de chaque opération. Les créations de brouillons et les refus restent possibles. Plusieurs paiements distincts ne sont pas cumulés. Un accord ne permet jamais de dépasser un plafond. Un plafond actif bloque les montants invérifiables et les devises étrangères des opérations couvertes.
 
+## Vérifier une vente
+
+1. Dans **Réglages → Ventes de l’entité**, choisissez **Oui** pour exiger l’identité du client, la référence et la révision. Reconnectez l’assistant et vérifiez `sales_strict: true` dans `server_info`. Si un ancien client ne transmet pas les trois champs ci-dessous, mettez-le à jour avant d’activer ce mode.
+2. Cherchez le tiers et les articles avec `thirdparty_list` et `product_list`. Si `selection.status` vaut `ambiguous` ou `incomplete`, demandez le code client ou la référence exacte. Même avec un seul résultat affiché, `has_more` peut signaler une suite. Une liste vide ne prouve pas l’absence du tiers.
+3. Passez le nom exact ou le code du client dans `expected_customer` pour créer un devis, une commande ou une facture client. Pour ajouter un article du catalogue, passez sa référence dans `expected_product_ref` avec `product_id`. Les lignes libres restent possibles. Même hors mode strict, deux noms identiques parmi les tiers visibles exigent un code unique. Deux libellés identiques exigent la référence.
+4. Relisez le brouillon avec `proposal_get`, `order_get` ou `invoice_get`. Contrôlez les dates, les lignes, les sous-totaux et le TTC. Présentez `review.warnings` à l’utilisateur et résolvez `review.blocking`. Transmettez `review.revision` dans `expected_revision` pour `sales_validate`. Après tout changement, relisez la pièce et faites confirmer la nouvelle version. Une révision fournie est toujours vérifiée, même hors mode strict.
+
+La **remise maximale** vise le pourcentage de remise de chaque ligne ordinaire à la validation des ventes standard. Par exemple, avec 15 %, 15 % passe et 15,01 % bloque. Laissez vide pour désactiver. Le **blocage des ventes à perte** compare le prix HT net au coût positif renseigné sur la ligne. Un coût absent ou nul ne permet pas de détecter une perte. Avec ce réglage, les comptes sans accès aux marges ne peuvent pas valider ces pièces par MCP. Les titres, sous-totaux et imputations d’avoirs ne sont pas assimilés à des articles. Ces règles concernent le MCP. Une référence exacte ne prouve pas que le choix correspond à l’intention du demandeur.
+
+### Prévisualiser une écriture
+
+`dolibarr_preview` est une lecture accessible aux profils qui disposent d’écritures. Dans un profil personnalisé, cochez aussi cette consultation. En mode compact, appelez `dolibarr_read` avec ces arguments fictifs après avoir remplacé les exemples par les données relues.
+
+```json
+{
+  "name": "dolibarr_preview",
+  "arguments": {
+    "operation": "sales_validate",
+    "parameters": {
+      "kind": "proposal",
+      "id": 42,
+      "expected_ref": "(PROV42)",
+      "expected_total_ttc": 240,
+      "expected_revision": "remplacer-par-review.revision"
+    }
+  }
+}
+```
+
+En mode standard, passez directement l’objet `arguments` à `dolibarr_preview`. Le résultat contient `executed: false`, l’effet prévu et `requires_web_approval`. La prévisualisation contrôle le schéma, la disponibilité de l’opération et les règles de confirmation et de plafond sur les montants déclarés. Pour la validation d’une vente lisible, elle relit aussi la pièce. Elle ne réserve aucun numéro, ne demande aucun accord et ne simule pas les déclencheurs Dolibarr. Les contrôles métier définitifs, notamment ceux des factures liées aux livraisons, ont lieu à l’exécution. N’appelez l’écriture qu’après vérification et accord de l’utilisateur.
+
 ## Configurer les confirmations
 
 Dans **Serveur MCP → Confirmations**, choisissez la cible puis cliquez sur **Afficher**. Sans réglage, les 69 opérations sensibles exigent toujours un accord web. Les 36 autres écritures peuvent s’exécuter directement si les droits le permettent. L’onglet **Autorisations** fixe les droits maximums. Un réglage de confirmation ne donne jamais un droit supplémentaire.
