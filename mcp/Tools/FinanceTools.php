@@ -183,14 +183,12 @@ final class FinanceTools
     }
 
     /** @return array{count:int,rows:list<array<string,mixed>>} */
-    #[McpTool(name: 'expense_report_list', description: 'Lister uniquement mes notes de frais par date de début AAAA-MM-JJ ou id. Statut 0 brouillon, 2 en attente, 4 annulée, 5 approuvée, 6 payée, 99 refusée.')]
-    public function expenses(?string $from = null, ?string $to = null, ?int $id = null, int $limit = 25, int $offset = 0): array
+    #[McpTool(name: 'expense_report_list', description: 'Lister mes notes de frais (ou celles à approuver avec to_approve=true) par date de début AAAA-MM-JJ ou id. Statut 0 brouillon, 2 en attente, 4 annulée, 5 approuvée, 6 payée, 99 refusée.')]
+    public function expenses(?string $from = null, ?string $to = null, ?int $id = null, int $limit = 25, int $offset = 0, bool $to_approve = false): array
     {
-        global $user;
-        Access::check('expensereport', 'lire');
-        $sql = 'SELECT rowid AS id, ref, date_debut, date_fin, fk_statut AS status, total_ttc, paid'
+        $sql = 'SELECT rowid AS id, ref, date_debut, date_fin, fk_statut AS status, total_ttc, paid, fk_user_author AS user_id, fk_user_validator AS approver_id'
             .' FROM '.MAIN_DB_PREFIX.'expensereport WHERE entity IN ('.getEntity('expensereport').')'
-            .' AND fk_user_author = '.Access::id((int) $user->id).$this->period('date_debut', $from, $to);
+            .PeopleTools::scope(false, $to_approve).$this->period('date_debut', $from, $to);
         if ($id !== null) {
             $sql .= ' AND rowid = '.Access::id($id);
         }
@@ -198,17 +196,17 @@ final class FinanceTools
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'expense_report_get', description: 'Lire une de mes notes de frais et ses lignes. La pagination ne porte que sur les lignes.')]
-    public function expense(int $id, int $limit = 25, int $offset = 0): array
+    #[McpTool(name: 'expense_report_get', description: 'Lire une de mes notes de frais et ses lignes. to_approve=true pour une note en attente de ma décision. La pagination ne porte que sur les lignes.')]
+    public function expense(int $id, int $limit = 25, int $offset = 0, bool $to_approve = false): array
     {
-        $summary = $this->expenses(id: $id)['rows'][0] ?? throw new ToolCallException('Note introuvable ou accès refusé.');
+        $summary = $this->expenses(id: $id, to_approve: $to_approve)['rows'][0] ?? throw new ToolCallException('Note introuvable ou accès refusé.');
         $summary['lines'] = Access::rows('SELECT rowid AS id, date, fk_c_type_fees AS type_id, comments, qty,'
             .' value_unit AS unit_price_ttc, tva_tx AS vat_rate, total_ht, total_ttc'
             .' FROM '.MAIN_DB_PREFIX.'expensereport_det WHERE fk_expensereport = '.Access::id($id).' ORDER BY rowid', $limit, $offset);
         return $summary;
     }
 
-    private function expenseLine(\ExpenseReport $report, int $day, int $typeId, string $description, float $amount, float $vatRate): int
+    private function expenseLine(\ExpenseReport $report, int $day, int $typeId, string $description, float $amount, float $vatRate, ?int $existing = null): int
     {
         global $db, $mysoc;
         require_once DOL_DOCUMENT_ROOT.'/core/lib/price.lib.php';
@@ -222,6 +220,24 @@ final class FinanceTools
         }
         $category = Access::one('SELECT type FROM '.MAIN_DB_PREFIX.'c_type_fees WHERE active = 1 AND id = '.Access::id($typeId));
         $type = in_array($category['type'], [1, '1'], true) ? 1 : 0;
+        if ($existing !== null) {
+            $line = ' FROM '.MAIN_DB_PREFIX.'expensereport_det WHERE rowid = '.Access::id($existing)
+                .' AND fk_expensereport = '.(int) $report->id.' AND qty = 1 AND COALESCE(fk_projet,0) = 0'
+                .' AND COALESCE(fk_ecm_files,0) = 0 AND COALESCE(fk_c_exp_tax_cat,0) = 0 AND COALESCE(fk_facture,0) = 0'
+                .' AND COALESCE(remise_percent,0) = 0 AND COALESCE(special_code,0) = 0 AND COALESCE(info_bits,0) = 0'
+                ." AND COALESCE(multicurrency_code,'') IN ('','".$db->escape(getDolCurrency())."')";
+            $description = Access::text($description, 1000);
+            if (!Access::rows('SELECT rowid'.$line, 1, forUpdate: true)['count']
+                || $report->updateline($existing, $typeId, 0, (string) $vatRate, $description, 1, $amount, $day, (int) $report->id) <= 0) {
+                throw new ToolCallException('Correction limitée aux dépenses simples sans pièce jointe ni projet.');
+            }
+            $saved = Access::one('SELECT comments, date, value_unit, tva_tx, fk_c_type_fees'.$line);
+            if ($saved['comments'] !== $description || $saved['date'] !== dol_print_date($day, '%Y-%m-%d')
+                || $saved['value_unit'] != $amount || $saved['tva_tx'] != $vatRate || $saved['fk_c_type_fees'] != $typeId) {
+                throw new ToolCallException('Correction non confirmée.');
+            }
+            return $existing;
+        }
         $lineId = $report->addline(1, $amount, $typeId, (string) $vatRate, (string) $day, Access::text($description, 1000), type: $type);
         if ($lineId <= 0) {
             throw new ToolCallException('Ajout de la dépense impossible.');
@@ -264,10 +280,23 @@ final class FinanceTools
     #[McpTool(name: 'expense_report_add_line', description: 'Ajouter une dépense TTC à ma note de frais brouillon. Date AAAA-MM-JJ dans la période de la note, type_id issu de expense_type_list et TVA en pourcentage.')]
     public function addExpenseLine(int $id, string $date, int $type_id, string $description, float $amount_ttc, float $vat_rate): array
     {
+        return $this->saveExpenseLine($id, $date, $type_id, $description, $amount_ttc, $vat_rate);
+    }
+
+    /** @return array{id:int,line_id:int} */
+    #[McpTool(name: 'expense_report_update_line', description: 'Corriger une dépense simple dans mon brouillon de note de frais. Relire le TTC de la note et transmettre la ligne complète. Justificatifs, projets et barèmes kilométriques à gérer dans Dolibarr.')]
+    public function updateExpenseLine(int $id, int $line_id, float $expected_total_ttc, string $date, int $type_id, string $description, float $amount_ttc, float $vat_rate): array
+    {
+        return $this->saveExpenseLine($id, $date, $type_id, $description, $amount_ttc, $vat_rate, $line_id, $expected_total_ttc);
+    }
+
+    /** @return array{id:int,line_id:int} */
+    private function saveExpenseLine(int $id, string $date, int $type_id, string $description, float $amount_ttc, float $vat_rate, ?int $line_id = null, ?float $total = null): array
+    {
         Access::check('expensereport', 'lire');
         Access::check('expensereport', 'creer');
         $day = Access::date($date);
-        $lineId = Access::transaction(function () use ($id, $date, $day, $type_id, $description, $amount_ttc, $vat_rate): int {
+        $lineId = Access::transaction(function () use ($id, $date, $day, $type_id, $description, $amount_ttc, $vat_rate, $line_id, $total): int {
             global $db, $user, $conf;
             require_once DOL_DOCUMENT_ROOT.'/expensereport/class/expensereport.class.php';
             $sql = 'SELECT rowid FROM '.MAIN_DB_PREFIX.'expensereport WHERE rowid = '.Access::id($id)
@@ -280,10 +309,10 @@ final class FinanceTools
             }
             $db->free($locked);
             $report = new \ExpenseReport($db);
-            if ($report->fetch($id) <= 0) {
-                throw new ToolCallException('Note de frais indisponible.');
+            if ($report->fetch($id) <= 0 || ($line_id !== null && (float) $report->total_ttc !== $total)) {
+                throw new ToolCallException('Note de frais indisponible ou TTC modifié.');
             }
-            return $this->expenseLine($report, $day, $type_id, $description, $amount_ttc, $vat_rate);
+            return $this->expenseLine($report, $day, $type_id, $description, $amount_ttc, $vat_rate, $line_id);
         });
         return ['id' => $id, 'line_id' => $lineId];
     }

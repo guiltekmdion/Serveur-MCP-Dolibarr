@@ -22,6 +22,7 @@ final class ToolRegistry implements ReferenceHandlerInterface
         'invoice_credit_list', 'invoice_payment_list', 'invoice_template_list', 'bank_entry_list',
         'project_opportunity_stages', 'thirdparty_outstanding', 'thirdparty_categories', 'thirdparty_representatives',
         'dictionary_list', 'knowledge_list', 'knowledge_get', 'sales_links', 'sales_extrafields',
+        'holiday_type_list', 'holiday_get', 'member_type_list', 'subscription_get',
         'product_sell_price', 'supplier_get', 'document_download', 'accounting_entry_list',
         'server_info', 'user_list', 'thirdparty_list', 'thirdparty_get', 'contact_list', 'contact_get',
         'product_stock', 'product_categories', 'product_price_grid', 'product_customer_prices', 'product_barcode_types',
@@ -121,6 +122,14 @@ final class ToolRegistry implements ReferenceHandlerInterface
         if ($name === 'invoice_from_order' && getDolGlobalInt('WORKFLOW_DISABLE_CREATE_INVOICE_FROM_ORDER')) {
             return false;
         }
+        if ($name === 'shipment_close') {
+            return Access::can('expedition', 'lire') && Access::can('expedition', 'creer')
+                && Access::can('commande', 'lire') && Access::can('societe', 'lire')
+                && Access::can('stock', 'lire') && Access::can('product', 'lire')
+                && (!getDolGlobalString('STOCK_CALCULATE_ON_SHIPMENT_CLOSE') || Access::can('stock', 'mouvement', 'creer'))
+                && (getDolGlobalString('MAIN_USE_ADVANCED_PERMS')
+                    ? Access::can('commande', 'order_advance', 'close') : Access::can('commande', 'creer'));
+        }
         if ($name === 'shipment_validate') {
             return Access::can('expedition', 'lire') && Access::can('commande', 'lire')
                 && Access::can('societe', 'lire') && Access::can('stock', 'lire') && Access::can('product', 'lire')
@@ -205,7 +214,7 @@ final class ToolRegistry implements ReferenceHandlerInterface
             'accounting' => Access::can('accounting', 'mouvements', 'lire'),
             'category' => Access::can('categorie', 'lire'),
             'member' => Access::can('adherent', 'lire'),
-            'subscription' => Access::can('adherent', 'cotisation', 'lire'),
+            'subscription' => Access::can('adherent', 'lire') && Access::can('adherent', 'cotisation', 'lire'),
             'holiday' => Access::can('holiday', 'read') || Access::can('holiday', 'readall'),
             'currency' => Access::can('multicurrency', 'currency', 'read'),
             default => false,
@@ -251,7 +260,13 @@ final class ToolRegistry implements ReferenceHandlerInterface
             'contract_service' => Access::can('contrat', 'activer') || Access::can('contrat', 'desactiver'),
             'contract_close' => Access::can('contrat', 'creer') && Access::can('contrat', 'desactiver'),
             'invoice_apply_credit' => Access::can('facture', 'creer') && Access::can('facture', 'paiement'),
-            'expense_report_create', 'expense_report_add_line' => Access::can('expensereport', 'creer'),
+            'member_create' => Access::can('adherent', 'creer') && getDolGlobalString('ADHERENT_LOGIN_NOT_REQUIRED'),
+            'member_status' => Access::can('adherent', 'creer') || Access::can('adherent', 'supprimer'),
+            'subscription_create' => Access::can('adherent', 'cotisation', 'creer'),
+            'holiday_create' => Access::can('holiday', 'write'),
+            'holiday_status' => Access::can('holiday', 'write') || Access::can('holiday', 'approve'),
+            'expense_report_status' => Access::can('expensereport', 'creer') || Access::can('expensereport', 'approve'),
+            'expense_report_create', 'expense_report_add_line', 'expense_report_update_line' => Access::can('expensereport', 'creer'),
             'project_create', 'project_update', 'project_status', 'project_assign', 'task_create', 'task_progress' => Access::can('projet', 'creer'),
             'task_assign' => Access::can('projet', 'creer') && Access::can('user', 'user', 'lire'),
             'task_time_update', 'task_time_delete' => Access::can('projet', 'time') && Access::can('projet', 'creer')

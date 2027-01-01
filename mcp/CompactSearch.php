@@ -29,6 +29,8 @@ final class CompactSearch
         'project' => 'projet', 'task' => 'tache', 'time' => 'temps duree', 'status' => 'statut etat',
         'user' => 'utilisateur', 'member' => 'adherent membre', 'subscription' => 'cotisation',
         'holiday' => 'conge absence leave', 'category' => 'categorie categories',
+        'merge' => 'fusion fusionner', 'opportunity' => 'opportunite opportunities', 'assign' => 'affecter affectation',
+        'knowledge' => 'connaissance', 'dictionary' => 'dictionnaire dictionaries', 'variant' => 'variante declinaison',
         'document' => 'fichier file pdf jointe attachment', 'build' => 'generer produire generate',
         'attach' => 'joindre deposer upload', 'download' => 'telecharger',
         'create' => 'creer creation nouveau nouvelle', 'add' => 'ajouter ajout', 'send' => 'envoyer envoi',
@@ -50,7 +52,7 @@ final class CompactSearch
             }
         }
         $text = strtolower(dol_string_unaccent($text));
-        $text = str_replace('grand livre', 'accounting', $text);
+        $text = str_replace(['grand livre', 'champs supplementaires', 'champ supplementaire'], ['accounting', 'extrafield', 'extrafield'], $text);
         $text = preg_replace('/\bsous[\s_-]*tot(?:al|aux)\b/', 'subtotal', $text) ?? '';
         $terms = [];
         foreach (preg_split('/[^a-z]+/', $text, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $word) {

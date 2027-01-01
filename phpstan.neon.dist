@@ -33,6 +33,7 @@ parameters:
         - ../../expensereport
         - ../../categories
         - ../../adherents
+        - ../../holiday
     treatPhpDocTypesAsCertain: false
     reportUnmatchedIgnoredErrors: false
     ignoreErrors:
