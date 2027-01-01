@@ -388,11 +388,11 @@ final class ToolRegistry implements ReferenceHandlerInterface
     public function handle(ElementReference $reference, array $arguments): mixed
     {
         global $user, $conf;
-        $ok = false;
+        $status = 'blocked';
+        // Les entrées compactes sont enregistrées par le serveur. Seul leur gestionnaire
+        // peut déléguer une opération à ce même registre, où ses droits sont revérifiés.
+        $entry = is_array($reference->handler) && $reference->handler[0] instanceof CompactCatalog;
         try {
-            // Les entrées compactes sont enregistrées par le serveur. Seul leur gestionnaire
-            // peut déléguer une opération à ce même registre, où ses droits sont revérifiés.
-            $entry = is_array($reference->handler) && $reference->handler[0] instanceof CompactCatalog;
             if ($reference instanceof ToolReference && !$entry && !self::available($reference->tool->name)) {
                 throw new ToolCallException('Outil indisponible pour cette entité ou cet utilisateur.');
             }
@@ -416,14 +416,21 @@ final class ToolRegistry implements ReferenceHandlerInterface
                 }
                 WriteGuard::reserve($request->getMeta());
             }
+            $status = 'error';
             $result = (new ReferenceHandler())->handle($reference, $arguments);
-            $ok = !($result instanceof \Mcp\Schema\Result\CallToolResult && $result->isError);
+            $status = $result instanceof \Mcp\Schema\Result\CallToolResult && $result->isError ? 'error' : 'ok';
             return $result;
+        } catch (ToolCallException $e) {
+            $status = str_starts_with($e->getMessage(), 'MCP_APPROVAL_REQUIRED') ? 'pending' : 'blocked';
+            throw $e;
         } finally {
             // Ne pas journaliser les arguments, résultats, en-têtes ou clés API.
             if ($reference instanceof ToolReference) {
+                if (!$entry) {
+                    Audit::record($reference->tool->name, $arguments, $result ?? null, $status);
+                }
                 dol_syslog(sprintf('MCP entity=%d user=%d tool=%s result=%s', $conf->entity, $user->id,
-                    $reference->tool->name, $ok ? 'ok' : 'error'), $ok ? LOG_INFO : LOG_WARNING);
+                    $reference->tool->name, $status), in_array($status, ['ok', 'pending'], true) ? LOG_INFO : LOG_WARNING);
             }
         }
     }

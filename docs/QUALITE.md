@@ -103,3 +103,11 @@ L’aperçu est chiffré par Dolibarr dans le répertoire de données, avec une 
 Un plafond actif bloque les montants invérifiables et les devises étrangères des opérations concernées. Les contrôles sont refaits sur les données métier avant modification. Les brouillons et les décisions de refus restent possibles avec les autorisations requises.
 
 Pour la recette sur base locale jetable uniquement, `dev/approval_test.py` vérifie les décisions via HTTP et `dev/limits_test.py` vérifie les plafonds. Les scénarios historiques d’écriture exigent désormais `MCP_DEMO_APPROVALS=1` avec `MCPSERVER_DEMO=1` et `--write-demo` pour jouer les accords via les formulaires Dolibarr de la démo.
+
+## 2.3 · Journal de l’entité
+
+L’onglet **Journal**, réservé aux administrateurs internes, affiche les 100 derniers appels correspondant au jour UTC et aux filtres par compte, application, opération et état. En mode compact, il indique l’opération métier appelée. Un appel peut être à confirmer, refusé, réussi ou en erreur. La décision web seule ne signifie jamais que la pièce a été modifiée.
+
+Le serveur conserve l’heure, les identifiants du compte et de l’application, le nom de l’outil, l’état et, lorsqu’il est identifiable, un numéro d’objet. Aucun texte libre, argument complet, résultat métier, clé API ou jeton ne figure dans ce journal. Les noms des comptes sont résolus à l’affichage. Les requêtes écartées avant l’appel d’un outil et les recherches dans le catalogue compact ne sont pas couvertes.
+
+Conservation par défaut de sept jours UTC, réglable à 1, 7, 14 ou 30 jours. L’ancienne tranche est supprimée au prochain accès au journal après l’échéance. Deux fichiers de 1 Mio par jour au maximum sont conservés par entité, les appels les plus anciens pouvant être remplacés plus tôt. Le journal est local, modifiable par l’administrateur système. En cas d’échec de journalisation, un signalement part dans le journal technique de Dolibarr et le résultat métier est préservé.
