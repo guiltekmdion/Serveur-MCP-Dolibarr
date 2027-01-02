@@ -38,7 +38,15 @@ def main():
             form["uid"] = 1
         web.request(PAGE + "?tab=confirmations", web=True, form=form, status=(status,))
 
+    def check_basis(operation, params, basis, required):
+        data = call("dolibarr_preview", operation=operation, parameters=params)
+        assert data["approval_basis"] == basis and data["approval_reason"], data
+        assert data["requires_web_approval"] is required and data["executed"] is False
+        assert "MCPSERVER_" not in data["approval_reason"]
+        return data["approval_reason"]
+
     create = "thirdparty_create"
+    check_basis(create, {"name": token}, "default_direct", False)
     rule(create, "block", status=403)
     rule(create, "limit", amount="100", status=400)
     rule(QUOTE, "limit", amount="-1", status=400)
@@ -53,6 +61,7 @@ def main():
     label = "Conflit " + token
     rule(create, "web", "profile_custom")
     rule(create, "direct", "user")
+    check_basis(create, {"name": label}, "configured_web", True)
     request = required(write(create, name=label))
     assert request and call("thirdparty_list", query=label)["count"] == 0
     decide(request, "approve", expected=label)
@@ -72,6 +81,7 @@ def main():
     other = call(create, name="Direct " + token)
     delete = dict(id=other["id"], confirm_name="Direct " + token)
     rule("thirdparty_delete", "direct", "user")
+    check_basis("thirdparty_delete", delete, "configured_direct", False)
     assert call("thirdparty_delete", **delete)["deleted"]
     rule("thirdparty_delete", "inherit", "user")
 
@@ -87,6 +97,7 @@ def main():
     page = web.page(PAGE + "?target=entity&q=devis")
     assert 'value="limit" selected' in page and 'value="120.00"' in page
     exact = draft("proposal")
+    check_basis("sales_validate", exact, "within_threshold", False)
     try:
         web.submit(SETUP, action="setlimits", MCPSERVER_MAX_DOCUMENT="119,99", MCPSERVER_MAX_PAYMENT="")
         rejected = write("sales_validate", **exact)
@@ -99,16 +110,19 @@ def main():
     # Le seuil du classement ne s’applique qu’à une acceptation, jamais à un refus.
     rule("proposal_close", "limit", amount="120")
     close = dict(id=exact["id"], expected_ref=validated["ref"], expected_total_ttc=120, reason="Réponse " + token)
+    check_basis("proposal_close", dict(close, decision="refused"), "amount_unavailable", True)
     assert required(write("proposal_close", decision="refused", **close))
     assert call("proposal_close", decision="accepted", **close)["decision"] == "accepted"
     rule("proposal_close", "inherit")
     invoice = draft("invoice")
+    assert "par défaut" in check_basis("sales_validate", invoice, "default_web", True)
     assert required(write("sales_validate", **invoice))
     assert call("invoice_get", id=invoice["id"])["status"] == 0
 
     # La clé impose un seuil plus bas que l'entité. Un faux montant ne valide rien.
     rule(QUOTE, "limit", "API", "119.99")
     above = draft("proposal")
+    check_basis("sales_validate", above, "above_threshold", True)
     low = write("sales_validate", **dict(above, expected_total_ttc=100))
     assert low["isError"] and not required(low)
     request = required(write("sales_validate", **above))

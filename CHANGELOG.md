@@ -2,6 +2,10 @@
 
 Avant de déployer, sauvegardez le code, la base et les données de l’instance. Suspendez les automatisations. Lisez toutes les sections depuis votre version. Après mise à jour, vérifiez l’entité et les profils avec `server_info`, puis actualisez les catalogues des clients. [Reprendre les contrôles en lecture seule](docs/DEMARRAGE.md).
 
+## 2.7.1 · Motif de confirmation
+
+L’aperçu fournit `approval_reason` et `approval_basis` en plus de `requires_web_approval`. Le motif provient de la même décision que l’écriture. Sur les validations de ventes, l’exigence de révision en mode strict est indiquée séparément. Les règles de confirmation et les droits restent inchangés. Actualisez le catalogue du client.
+
 ## 2.7.0 · Vérification du choix et des montants
 
 **Si le mode strict est déjà actif**, les [sélections ambiguës](docs/DEMARRAGE.md#quand-le-choix-demande-un-accord) nécessitent désormais un accord web, même en mode Direct. Les clients automatisés doivent s’arrêter à `MCP_APPROVAL_REQUIRED` et présenter le lien. Si le mode strict est désactivé, ce changement ne l’active pas. Les 69 règles web par défaut et les six entrées compactes sont conservées.

@@ -38,8 +38,16 @@ final class ConfirmationRules
         return 'block';
     }
 
-    /** Parmi les règles explicites, priorité à l’interdiction puis à l’accord puis au seuil le plus bas. */
     public static function resolve(string $operation): string
+    {
+        return self::effectiveRule($operation)[0];
+    }
+
+    /**
+     * Priorité à l'interdiction, à l'accord, puis au seuil le plus bas.
+     * @return array{string,bool} Règle effective et indication d'utilisation de la valeur par défaut.
+     */
+    private static function effectiveRule(string $operation): array
     {
         global $user;
         $scopes = ['entity', 'U'.((int) $user->id), Policy::client()];
@@ -52,7 +60,7 @@ final class ConfirmationRules
         foreach (array_unique($scopes) as $scope) {
             $rule = self::read($scope, $operation);
             if ($rule === 'block') {
-                return 'block';
+                return ['block', false];
             }
             if ($rule === 'inherit' || $choice === 'web') {
                 continue;
@@ -66,9 +74,9 @@ final class ConfirmationRules
             }
         }
         if ($choice !== 'inherit') {
-            return $choice;
+            return [$choice, false];
         }
-        return Policy::needsApproval(explode('.', $operation)[0]) ? 'web' : 'direct';
+        return [Policy::needsApproval(explode('.', $operation)[0]) ? 'web' : 'direct', true];
     }
 
     /**
@@ -76,7 +84,7 @@ final class ConfirmationRules
      * passe en direct sous un seuil, la pièce sera aussi contrôlée sous verrou.
      * Ne pas consulter, créer ni consommer de demande d'accord à cette étape.
      * @param array<string,mixed> $arguments
-     * @return array{requires_web_approval:bool,direct_limit:?float,selection?:array<string,string>}
+     * @return array{requires_web_approval:bool,direct_limit:?float,approval_basis:string,selection?:array<string,string>}
      */
     public static function plan(string $name, array $arguments): array
     {
@@ -90,25 +98,28 @@ final class ConfirmationRules
                 $operation .= '.'.$kind;
             }
         }
-        $rule = self::resolve($operation);
+        [$rule, $default] = self::effectiveRule($operation);
         if ($rule === 'block') {
             throw new ToolCallException('Opération interdite par les règles MCP de cette entité.');
         }
         Limits::preflight($name, $arguments);
         $selection = Selection::review($name, $arguments);
-        if ($selection !== null) {
-            return ['requires_web_approval' => true, 'direct_limit' => null, 'selection' => $selection];
-        }
-        if ($rule === 'direct') {
-            return ['requires_web_approval' => false, 'direct_limit' => null];
-        }
+        $basis = ($default ? 'default_' : 'configured_').$rule;
+        $web = $rule !== 'direct';
+        $limit = null;
         if (str_starts_with($rule, 'limit:')) {
             $threshold = (float) substr($rule, 6);
-            if (Limits::directAmount($name, $arguments, $threshold)) {
-                return ['requires_web_approval' => false, 'direct_limit' => $threshold];
+            $basis = Limits::thresholdBasis($name, $arguments, $threshold);
+            if ($basis === 'within_threshold') {
+                $web = false;
+                $limit = $threshold;
             }
         }
-        return ['requires_web_approval' => true, 'direct_limit' => null];
+        if ($selection !== null) {
+            return ['requires_web_approval' => true, 'direct_limit' => null, 'selection' => $selection,
+                'approval_basis' => $web ? $basis : 'strict_selection'];
+        }
+        return ['requires_web_approval' => $web, 'direct_limit' => $limit, 'approval_basis' => $basis];
     }
 
     /**

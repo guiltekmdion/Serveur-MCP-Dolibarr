@@ -70,10 +70,22 @@ final class Limits
     /** @param array<string,mixed> $arguments */
     public static function directAmount(string $name, array $arguments, float $threshold): bool
     {
+        return self::thresholdBasis($name, $arguments, $threshold) === 'within_threshold';
+    }
+
+    /**
+     * @param array<string,mixed> $arguments
+     * @return 'amount_unavailable'|'within_threshold'|'above_threshold'
+     */
+    public static function thresholdBasis(string $name, array $arguments, float $threshold): string
+    {
         $field = self::amountField($name, $arguments);
         $value = $field === null ? null : ($arguments[$field] ?? null);
-        return (is_int($value) || is_float($value)) && is_finite($value) && is_finite($threshold)
-            && abs($value) <= $threshold && (float) price2num($value, 'MT') === (float) $value;
+        if ((!is_int($value) && !is_float($value)) || !is_finite($value) || !is_finite($threshold)
+            || (float) price2num($value, 'MT') !== (float) $value) {
+            return 'amount_unavailable';
+        }
+        return abs($value) <= $threshold ? 'within_threshold' : 'above_threshold';
     }
 
     /**

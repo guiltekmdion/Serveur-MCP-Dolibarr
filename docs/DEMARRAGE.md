@@ -4,7 +4,7 @@
 
 Prévoyez **Dolibarr 24.0+**, **PHP 8.2+**, un compte administrateur pour le déploiement et un utilisateur interne restreint pour les essais. Sur une installation existante, consultez d’abord les [notes de migration](../CHANGELOG.md).
 
-1. Dans **Configuration → Modules/Applications → Déployer/Installer un module externe**, chargez `module_mcpserver-2.7.0.zip` avec ses dépendances. Si vous avez les sources, suivez [l’installation avec Composer](../README.md#installation-et-mise-à-jour).
+1. Dans **Configuration → Modules/Applications → Déployer/Installer un module externe**, chargez `module_mcpserver-2.7.1.zip` avec ses dépendances. Si vous avez les sources, suivez [l’installation avec Composer](../README.md#installation-et-mise-à-jour).
 2. Activez les modules **API REST**, **Tiers** et **Serveur MCP**. Dans les permissions de l’utilisateur de test, accordez **Accéder au serveur MCP** et la lecture des tiers.
 3. Ouvrez **Serveur MCP → Démarrage** dans l’entité à tester. Corrigez les prérequis signalés. Vérifiez que Dolibarr connaît sa véritable URL HTTPS, y compris derrière un proxy. Le diagnostic reste local et ne contacte aucun service extérieur.
 4. Sur une installation neuve, le serveur est fermé, tous les domaines sont cochés et le mode standard est sélectionné. Choisissez **Compact** (outils à la demande) ou **Standard** dans l’assistant, puis **Activer la lecture des tiers**. Ce bouton remplace les réglages de l’entité pour limiter le catalogue à **Tiers et contacts**, imposer la lecture seule et désactiver les envois et transferts de fichiers. Il exige déjà le profil **Observateur** et le domaine Tiers et contacts. Les restrictions par compte et application ne changent pas.
@@ -111,6 +111,10 @@ La **remise maximale** vise le pourcentage de remise de chaque ligne ordinaire �
   }
 }
 ```
+
+Pour expliquer une décision, reprenez le motif de l’aperçu dans `approval_reason`. Le code `approval_basis` distingue les règles par défaut (`default_web`, `default_direct`), les règles configurées (`configured_web`, `configured_direct`), un seuil (`within_threshold`, `above_threshold`, `amount_unavailable`) et une sélection ambiguë (`strict_selection`). Une règle web déjà applicable reste indiquée comme motif principal, même si `selection_warning` demande aussi de vérifier la cible.
+
+Pour une validation de devis, le mode strict exige la révision du brouillon. La règle de confirmation décide séparément de l’accord web. Avec un seuil inclusif de 500 €, une pièce à 500 € passe ce contrôle et une pièce à 500,01 € nécessite l’accord. Les plafonds bloquants et les droits restent prioritaires.
 
 En mode standard, passez directement l’objet `arguments` à `dolibarr_preview`. Le résultat contient `executed: false`, l’effet prévu et `requires_web_approval`. La prévisualisation contrôle le schéma, la disponibilité de l’opération et les règles de confirmation et de plafond sur les montants déclarés. Pour la validation d’une vente lisible, elle relit aussi la pièce. Elle ne réserve aucun numéro, ne demande aucun accord et ne simule pas les déclencheurs Dolibarr. Les contrôles métier définitifs, notamment ceux des factures liées aux livraisons, ont lieu à l’exécution. N’appelez l’écriture qu’après vérification et accord de l’utilisateur.
 
