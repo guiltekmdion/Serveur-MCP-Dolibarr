@@ -4,6 +4,7 @@ namespace Dolibarr\McpServer\Tools;
 
 use Mcp\Server\Exception\ToolCallException;
 use Dolibarr\McpServer\Access;
+use Dolibarr\McpServer\Selection;
 use Mcp\Server\Capability\Attribute\McpTool;
 use Mcp\Server\Capability\Attribute\Schema;
 
@@ -33,14 +34,28 @@ final class FulfillmentTools
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'contract_get', description: 'Contrat et lignes de service avec statut, tarifs et dates. Pagination appliquée aux lignes.')]
+    #[McpTool(name: 'contract_get', description: 'Contrat et lignes de service paginées, statuts, tarifs et dates. Jusqu’à 99 lignes, revision et total_ttc portent sur toutes les lignes, y compris arrêtées. Relire chaque page avant modification.')]
     public function contract(int $id, int $limit = 25, int $offset = 0): array
     {
-        $sql = $this->query('contrat', 'd.statut AS status, d.date_contrat, d.signed_status');
+        $sql = $this->query('contrat', 'd.statut AS status, d.date_contrat, d.signed_status, d.ref_customer AS customer_ref');
         $data = Access::one($sql.' AND d.rowid = '.Access::id($id));
-        $data['lines'] = Access::rows('SELECT rowid AS id, fk_product AS product_id, statut AS status, description,'
-            .' date_ouverture_prevue, date_ouverture, date_fin_validite, date_cloture, qty, subprice, tva_tx, total_ht, total_ttc'
-            .' FROM '.MAIN_DB_PREFIX.'contratdet WHERE fk_contrat = '.$id.' ORDER BY rowid', $limit, $offset);
+        $query = 'SELECT rowid AS id, fk_product AS product_id, statut AS status, description,'
+            .' date_ouverture_prevue, date_ouverture, date_fin_validite, date_cloture, qty, subprice, remise_percent, tva_tx, total_ht, total_ttc'
+            .' FROM '.MAIN_DB_PREFIX.'contratdet WHERE fk_contrat = '.$id.' ORDER BY rowid';
+        if ($limit < 1 || $limit > 100 || $offset < 0) {
+            throw new ToolCallException('Limite de 1 à 100 et décalage positif ou nul requis.');
+        }
+        $all = Access::rows($query, 100);
+        if ($all['count'] === 100) {
+            $data['lines'] = Access::rows($query, $limit, $offset);
+            $data['warning'] = 'Contrat de plus de 99 lignes. Effectuer les modifications dans Dolibarr.';
+            return $data;
+        }
+        $data['revision'] = hash('sha256', serialize([$data, $all['rows']]));
+        $data['total_ttc'] = (float) price2num(array_sum(array_column($all['rows'], 'total_ttc')), 'MT');
+        $data['line_count'] = $all['count'];
+        $page = array_slice($all['rows'], $offset, $limit);
+        $data['lines'] = ['count' => count($page), 'rows' => $page];
         return $data;
     }
 
@@ -57,7 +72,7 @@ final class FulfillmentTools
     }
 
     /** @return array<string,int> */
-    #[McpTool(name: 'contract_create', description: 'Créer un contrat brouillon avec une ligne de service HT, TVA en %, dates AAAA-MM-JJ. Les commerciaux de signature et suivi sont par défaut l’utilisateur courant.')]
+    #[McpTool(name: 'contract_create', description: 'Créer un contrat brouillon avec une prestation libre ou un service catalogue (product_id et expected_product_ref), prix HT et TVA contractuels, dates AAAA-MM-JJ. Signature et suivi par défaut par l’utilisateur courant.')]
     public function createContract(
         int $thirdparty_id,
         string $description,
@@ -68,7 +83,9 @@ final class FulfillmentTools
         float $quantity = 1,
         ?string $contract_date = null,
         ?int $signature_user_id = null,
-        ?int $followup_user_id = null
+        ?int $followup_user_id = null,
+        ?int $product_id = null,
+        ?string $expected_product_ref = null
     ): array {
         global $db, $user;
         Access::check('contrat', 'creer');
@@ -87,12 +104,13 @@ final class FulfillmentTools
         $contract->date_contrat = $contract_date === null ? dol_now() : Access::date($contract_date);
         $contract->commercial_signature_id = $this->representative($signature_user_id);
         $contract->commercial_suivi_id = $this->representative($followup_user_id);
-        $id = Access::transaction(function () use ($contract, $user, $description, $unit_price_ht, $quantity, $vat_rate, $from, $until): int {
+        $id = Access::transaction(function () use ($contract, $user, $description, $unit_price_ht, $quantity, $vat_rate, $from, $until, $product_id, $expected_product_ref): int {
+            $product = Selection::contractService($product_id, $expected_product_ref);
             if ($contract->fetch_thirdparty() <= 0 || $contract->create($user) <= 0 || !$contract->thirdparty) {
                 throw new ToolCallException('Création du contrat impossible.');
             }
             $contract->societe = $contract->thirdparty;
-            if ($contract->addline($description, $unit_price_ht, $quantity, $vat_rate, 0, 0, 0, 0, $from, $until) <= 0) {
+            if ($contract->addline($description, $unit_price_ht, $quantity, $vat_rate, 0, 0, $product, 0, $from, $until) <= 0) {
                 throw new ToolCallException('Création de la ligne du contrat impossible.');
             }
             return (int) $contract->id;

@@ -91,6 +91,12 @@ final class Selection
         if (getDolGlobalString('MCPSERVER_STRICT_SALES') !== '1') {
             return null;
         }
+        if (in_array($operation, ['contract_create', 'contract_save_line', 'contract_add_service'], true) && isset($args['product_id'])) {
+            if (!is_int($args['product_id']) || !is_string($args['expected_product_ref'] ?? null)) {
+                throw new ToolCallException('Vérifier le service et fournir expected_product_ref.');
+            }
+            return self::contractIdentity($args['product_id'], $args['expected_product_ref'], false);
+        }
         if (in_array($operation, ['proposal_create', 'order_create', 'invoice_create'], true)) {
             if (!is_int($args['thirdparty_id'] ?? null) || !is_string($args['expected_customer'] ?? null)) {
                 throw new ToolCallException('Fournir le client vérifié dans expected_customer.');
@@ -195,6 +201,31 @@ final class Selection
         $product = $productId !== null ? self::productIdentity($productId, $expectedProductRef, true) : null;
         self::recheck(self::lineIdentity($kind, $id, $product['identity'] ?? null, true));
         return $product['type'] ?? null;
+    }
+
+    /** @return array<string,string>|null */
+    private static function contractIdentity(int $id, string $ref, bool $lock): ?array
+    {
+        if (!ToolRegistry::available('product_get')) {
+            throw new ToolCallException('Activer la consultation du catalogue avant de lier un service.');
+        }
+        $product = self::productIdentity($id, $ref, $lock);
+        if ($product['type'] !== 1) {
+            throw new ToolCallException('Seul un service en vente peut être ajouté au contrat.');
+        }
+        return $product['identity'];
+    }
+
+    public static function contractService(?int $id, ?string $ref): int
+    {
+        if ($id === null && $ref === null) {
+            return 0;
+        }
+        if ($id === null || $ref === null) {
+            throw new ToolCallException('Fournir ensemble product_id et expected_product_ref pour un service du catalogue.');
+        }
+        self::recheck(self::contractIdentity($id, $ref, true));
+        return $id;
     }
 
     /** @return array{type:0|1,identity:array<string,string>|null} */

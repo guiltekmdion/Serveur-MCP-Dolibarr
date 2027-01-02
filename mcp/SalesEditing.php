@@ -334,17 +334,20 @@ trait SalesEditing
                 throw new ToolCallException('Pièce validée en devise société requise.');
             }
             if ($doc instanceof \Propal) {
+                $this->ensureUnlinked('propal', $id, 'contrat');
                 $this->ensureUnlinked('propal', $id, 'commande');
                 $this->ensureUnlinked('propal', $id, 'facture');
                 Access::one('SELECT rowid FROM '.MAIN_DB_PREFIX.'propal WHERE rowid = '.$id
                     ." AND date_signature IS NULL AND COALESCE(online_sign_ip,'') = '' AND COALESCE(online_sign_name,'') = ''");
             } elseif ($doc instanceof \Commande) {
+                $this->ensureUnlinked('commande', $id, 'contrat');
                 $this->ensureUnlinked('commande', $id, 'facture');
                 $this->ensureUnlinked('commande', $id, 'shipping');
                 if ($doc->billed || getDolGlobalString('STOCK_CALCULATE_ON_VALIDATE_ORDER')) {
                     throw new ToolCallException('Vérifier la facturation et le stock de cette commande.');
                 }
             } else {
+                $this->ensureNotContractInvoice($id);
                 $this->ensureUnlinked('facture', $id, 'shipping');
                 $this->ensureUnlinked('facture', $id, 'commande');
                 if (getDolGlobalString('INVOICE_CAN_NEVER_BE_EDITED') || getDolGlobalString('STOCK_CALCULATE_ON_BILL')

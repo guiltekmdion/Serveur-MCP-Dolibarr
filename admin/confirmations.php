@@ -30,6 +30,7 @@ if ($save) {
 $targets = [
     'entity' => 'Entité entière', 'user' => 'Utilisateur Dolibarr', 'API' => 'Toutes les clés API',
     'profile_drafts' => 'Profil · Assistant commercial', 'profile_sales' => 'Profil · Commercial',
+    'profile_contracts' => 'Profil · Contrats',
     'profile_accounting' => 'Profil · Comptabilité', 'profile_custom' => 'Tous les profils personnalisés',
 ];
 foreach (Settings::clients() as $client) {

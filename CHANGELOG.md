@@ -2,6 +2,15 @@
 
 Avant de déployer, sauvegardez le code, la base et les données de l’instance. Suspendez les automatisations. Lisez toutes les sections depuis votre version. Après mise à jour, vérifiez l’entité et les profils avec `server_info`, puis actualisez les catalogues des clients. [Reprendre les contrôles en lecture seule](docs/DEMARRAGE.md).
 
+## 2.13.0 · Contrats et abonnements
+
+Livraison groupée des chantiers 2.8 à 2.13. Les 15 opérations supplémentaires concernent les contrats validés, les prestations catalogue, les échéances, la récurrence, la facturation partielle et le prorata, la conversion des ventes, le PDF, le courriel et les indicateurs. Voir le [guide des contrats](docs/CONTRATS.md).
+
+- Aucun changement de table. Les profils existants ne reçoivent aucune nouvelle écriture. Le profil **Contrats** est facultatif. Les nouvelles écritures demandent un accord web par défaut. Les paramètres de confirmation et les plafonds existants restent applicables.
+- Les prochaines factures de contrat conservent les liens de prestations. Les pièces anciennes ne sont pas réécrites. Pour une facture liée sans correspondance fiable, rapprocher manuellement les lignes avant toute reprise.
+- Une vente convertie en contrat est protégée contre une seconde conversion intégrale. Les lignes de facture issues d’un contrat ne sont plus librement rééditables par le MCP.
+- Le serveur ne change pas la planification de Dolibarr lors de l’installation. Vérifier les modèles existants, les tâches et les envois avant ouverture.
+
 ## 2.7.1 · Motif de confirmation
 
 L’aperçu fournit `approval_reason` et `approval_basis` en plus de `requires_web_approval`. Le motif provient de la même décision que l’écriture. Sur les validations de ventes, l’exigence de révision en mode strict est indiquée séparément. Les règles de confirmation et les droits restent inchangés. Actualisez le catalogue du client.

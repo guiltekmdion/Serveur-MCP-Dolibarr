@@ -4,7 +4,7 @@
 
 Prévoyez **Dolibarr 24.0+**, **PHP 8.2+**, un compte administrateur pour le déploiement et un utilisateur interne restreint pour les essais. Sur une installation existante, consultez d’abord les [notes de migration](../CHANGELOG.md).
 
-1. Dans **Configuration → Modules/Applications → Déployer/Installer un module externe**, chargez `module_mcpserver-2.7.1.zip` avec ses dépendances. Si vous avez les sources, suivez [l’installation avec Composer](../README.md#installation-et-mise-à-jour).
+1. Dans **Configuration → Modules/Applications → Déployer/Installer un module externe**, chargez `module_mcpserver-2.13.0.zip` avec ses dépendances. Si vous avez les sources, suivez [l’installation avec Composer](../README.md#installation-et-mise-à-jour).
 2. Activez les modules **API REST**, **Tiers** et **Serveur MCP**. Dans les permissions de l’utilisateur de test, accordez **Accéder au serveur MCP** et la lecture des tiers.
 3. Ouvrez **Serveur MCP → Démarrage** dans l’entité à tester. Corrigez les prérequis signalés. Vérifiez que Dolibarr connaît sa véritable URL HTTPS, y compris derrière un proxy. Le diagnostic reste local et ne contacte aucun service extérieur.
 4. Sur une installation neuve, le serveur est fermé, tous les domaines sont cochés et le mode standard est sélectionné. Choisissez **Compact** (outils à la demande) ou **Standard** dans l’assistant, puis **Activer la lecture des tiers**. Ce bouton remplace les réglages de l’entité pour limiter le catalogue à **Tiers et contacts**, imposer la lecture seule et désactiver les envois et transferts de fichiers. Il exige déjà le profil **Observateur** et le domaine Tiers et contacts. Les restrictions par compte et application ne changent pas.
@@ -47,6 +47,7 @@ Dans **Autorisations**, réglez d’abord le maximum pour l’entité. Les règl
 | Consulter les données autorisées | **Observateur** | Aucune écriture. Réduisez aussi les domaines visibles. |
 | Préparer des devis, commandes ou factures clients | **Assistant commercial** | Brouillons et lectures commerciales. Aucune validation ni relance. |
 | Convertir, classer un devis, valider un devis ou une commande | **Commercial** | Relances si activées. Validation des factures exclue. |
+| [Gérer les contrats et abonnements](CONTRATS.md) | **Contrats** | Services, contrats, PDF et factures récurrentes en brouillon. Envoi exclu. |
 | Facturer, valider une facture client, enregistrer un règlement ou imputer un avoir | **Comptabilité** | Validation des devis et commandes exclue. |
 | Choisir des opérations précises, par exemple la gestion des expéditions | **Personnalisé** | Cochez aussi les lectures nécessaires au contrôle des pièces. |
 
@@ -122,7 +123,7 @@ Pour un paiement ventilé, contrôlez d’abord les factures et règlements exis
 
 ## Configurer les confirmations
 
-Dans **Serveur MCP → Confirmations**, choisissez la cible puis cliquez sur **Afficher**. Sans réglage, les 69 opérations sensibles exigent toujours un accord web. Les 36 autres écritures peuvent s’exécuter directement si les droits le permettent. L’onglet **Autorisations** fixe les droits maximums. Un réglage de confirmation ne donne jamais un droit supplémentaire.
+Dans **Serveur MCP → Confirmations**, choisissez la cible puis cliquez sur **Afficher**. Sans réglage, les 80 opérations sensibles exigent toujours un accord web. Les 36 autres écritures peuvent s’exécuter directement si les droits le permettent. L’onglet **Autorisations** fixe les droits maximums. Un réglage de confirmation ne donne jamais un droit supplémentaire.
 
 **Exemple pour les devis jusqu’à 5 000 € TTC**
 

@@ -28,7 +28,8 @@ final class WorkspaceTools
             'profiles' => array_map(Policy::label(...), Policy::profiles()),
             'download_enabled' => ToolRegistry::available('document_download'),
             'upload_enabled' => ToolRegistry::available('document_attach'),
-            'email_enabled' => ToolRegistry::available('proposal_reminder_send'),
+            'email_enabled' => ToolRegistry::available('proposal_reminder_send') || ToolRegistry::available('contract_email_send'),
+            'contract_email_enabled' => ToolRegistry::available('contract_email_send'),
         ];
     }
 

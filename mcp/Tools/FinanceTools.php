@@ -538,13 +538,13 @@ final class FinanceTools
     }
 
     /** @return array<string,mixed> */
-    #[McpTool(name: 'invoice_template_list', description: 'Consulter les modèles de factures récurrentes, prochains passages et compteurs. Préciser id pour les lignes d’un modèle, sans générer de facture.')]
+    #[McpTool(name: 'invoice_template_list', description: 'Consulter les modèles de factures récurrentes, prochains passages et compteurs. Préciser id pour les lignes et la révision du modèle (limit=100, offset=0 pour relire avant modification). Aucune génération.')]
     public function templates(?int $thirdparty_id = null, ?int $id = null, int $limit = 25, int $offset = 0): array
     {
         Access::check('facture', 'lire');
         Access::check('societe', 'lire');
         $sql = 'SELECT t.rowid AS id, t.titre AS title, t.fk_soc AS thirdparty_id, t.suspended, t.total_ht, t.total_ttc,'
-            .' t.frequency, t.unit_frequency, t.date_when, t.date_last_gen, t.nb_gen_done, t.nb_gen_max, t.auto_validate'
+            .' t.frequency, t.unit_frequency, t.date_when, t.date_last_gen, t.nb_gen_done, t.nb_gen_max, t.auto_validate, t.fk_cond_reglement AS payment_term_id, t.usenewprice, t.rule_for_lines_dates, t.multicurrency_code, t.tms'
             .' FROM '.MAIN_DB_PREFIX.'facture_rec t JOIN '.MAIN_DB_PREFIX.'societe s ON s.rowid = t.fk_soc'
             .' WHERE t.entity IN ('.getEntity('invoice').') AND s.entity IN ('.getEntity('societe').')'.Access::scope('t.fk_soc');
         if ($thirdparty_id !== null) {
@@ -554,8 +554,11 @@ final class FinanceTools
             return Access::rows($sql.' ORDER BY t.rowid DESC', $limit, $offset);
         }
         $template = Access::one($sql.' AND t.rowid = '.Access::id($id));
-        $template['lines'] = Access::rows('SELECT rowid AS id, fk_product AS product_id, description, qty, subprice, tva_tx, total_ttc, fk_contract_line'
+        $template['lines'] = Access::rows('SELECT rowid AS id, fk_product AS product_id, description, qty, subprice, remise_percent, tva_tx, total_ttc, fk_contract_line, date_start_fill, date_end_fill'
             .' FROM '.MAIN_DB_PREFIX.'facturedet_rec WHERE fk_facture = '.$id.' ORDER BY rang, rowid', $limit, $offset);
+        if ($offset === 0 && $template['lines']['count'] < $limit) {
+            $template['revision'] = hash('sha256', serialize($template));
+        }
         return $template;
     }
 

@@ -7,7 +7,7 @@ use Mcp\Server\Exception\ToolCallException;
 /** Garde commune. Les noms de colonnes et requêtes viennent exclusivement du module. */
 final class Access
 {
-    public const VERSION = "2.7.1";
+    public const VERSION = "2.13.0";
 
     public static function can(string $module, string $right, ?string $subright = null): bool
     {
