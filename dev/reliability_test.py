@@ -116,6 +116,7 @@ def strict_choices(web, first, party, other, second_party, item, ref, line):
         before = approvals()
         for choice in [wrong, create]:
             plan = preview("proposal_create", choice, web_approval=True)
+            assert plan["approval_basis"] == "strict_selection" and "strict" in plan["approval_reason"]
             assert "client" in plan["selection_warning"]
         assert approvals() == before
         request = required(write("proposal_create", **wrong))
@@ -302,7 +303,19 @@ def main():
         assert not corrected["review"]["blocking"] and float(corrected["total_ttc"]) == 102
         agree(corrected)
         before = approvals()
-        document = preview("sales_validate", validation(corrected), web_approval=True)["document"]
+        # La révision reste obligatoire même quand l'accord web est désactivé.
+        params = validation(corrected)
+        baseline = preview("sales_validate", params, web_approval=True)
+        assert baseline["approval_basis"] == "default_web"
+        assert "par défaut" in baseline["approval_reason"] and "révision" in baseline["approval_reason"]
+        try:
+            rule(web, "sales_validate.proposal", "direct")
+            direct = preview("sales_validate", params)
+            assert direct["approval_basis"] == "configured_direct" and "révision" in direct["approval_reason"]
+            preview("sales_validate", {k: v for k, v in params.items() if k != "expected_revision"}, reject=True)
+        finally:
+            rule(web, "sales_validate.proposal", "inherit")
+        document = baseline["document"]
         assert document["ref"] == corrected["ref"] and document["thirdparty_id"] == party
         assert float(document["total_ttc"]) == 102 and document["line_count"] == 1
         assert document["review"]["revision"] == corrected["review"]["revision"]
