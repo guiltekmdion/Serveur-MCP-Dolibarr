@@ -18,6 +18,13 @@ $anchors = [];
 foreach (array_merge(glob($root.'/*.md'), glob($root.'/docs/*.md')) as $file) {
     // Ignorer les exemples de code. Les guides emploient des liens Markdown en ligne.
     $text = preg_replace('/^```[^\n]*\n.*?^```[ \t]*\r?$/ms', '', file_get_contents($file));
+    if ($file === $root.'/README.md' || $file === $root.'/docs/DEMARRAGE.md') {
+        preg_match_all('/module_mcpserver-\d+\.\d+\.\d+\.zip/', $text, $archives);
+        $expected = "module_mcpserver-$version.zip";
+        if (array_unique($archives[0]) !== [$expected]) {
+            $errors[] = substr($file, strlen($root) + 1).' — archive attendue '.$expected;
+        }
+    }
     $files[$file] = preg_replace('/`[^`\n]*`/', '', $text);
     preg_match_all('/^#{1,6} +(.+)$/m', $text, $titles);
     foreach ($titles[1] as $title) {

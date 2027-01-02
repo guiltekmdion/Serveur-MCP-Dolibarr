@@ -347,4 +347,4 @@ Crée une fiche d'intervention.
 
 ## 🛠 Contribution
 
-Vous souhaitez ajouter un nouvel outil ? Consultez le [Guide de Contribution](../CONTRIBUTING.md).
+Pour les tests du serveur PHP actuel, consultez le [guide de vérification](QUALITE.md).
