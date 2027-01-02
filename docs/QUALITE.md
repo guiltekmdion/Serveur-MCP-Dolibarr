@@ -14,7 +14,7 @@ Les deux modes utilisent les mêmes paramètres et les mêmes contrôles métier
 
 La recherche travaille sur les opérations déjà autorisées. La consultation, la recherche et la description ne déclenchent aucune écriture. Si les mots employés ne donnent pas le résultat souhaité, essayer le nom exact, une formulation plus courte ou consulter `dolibarr_help`.
 
-Exécuter `php dev/catalog_test.php /chemin/htdocs` pour contrôler les profils simulés, les schémas, les 199 noms et les 66 formulations françaises et anglaises. Les tests HTTP vérifient en complément les erreurs de saisie et les transitions métier sur une démo locale.
+Exécuter `php dev/catalog_test.php /chemin/htdocs` pour contrôler les profils simulés, les schémas, les 214 noms et les 79 formulations françaises et anglaises. Les tests HTTP vérifient en complément les erreurs de saisie et les transitions métier sur une démo locale.
 
 ## 1.17 — Écritures et confirmations
 
@@ -49,7 +49,7 @@ Sur la démo MariaDB jetable, exécuter `python3 dev/shipment_billing_test.py --
 
 ## 1.19 — Automatiser les contrôles
 
-Depuis le module, installer les dépendances de `composer.lock` avec Composer 2. Exécuter `bash dev/check.sh /chemin/htdocs` pour contrôler la syntaxe des sources et des tests, les schémas avec le SDK, les profils d’accès, les requêtes en langage naturel et les paramètres documentés des 199 opérations. Ces contrôles se passent de base et d’identifiants.
+Depuis le module, installer les dépendances de `composer.lock` avec Composer 2. Exécuter `bash dev/check.sh /chemin/htdocs` pour contrôler la syntaxe des sources et des tests, les schémas avec le SDK, les profils d’accès, les requêtes en langage naturel et les paramètres documentés des 214 opérations. Ces contrôles se passent de base et d’identifiants.
 
 Pour la recette HTTP, partir de la [démo MariaDB jetable](V115.md#recette-cumulée-des-huit-versions) avec les envois coupés et plusieurs processus PHP. Exécuter `python3 dev/full_test.py --write-demo --report`, puis répéter sur une base neuve en mode compact avec `--compact`. Le parcours lance aussi les tests de stock, de rejeu et de concurrence. Le rapport comptabilise les appels suivis par le client de test. Les courses simultanées sont vérifiées séparément sur le nombre de pièces créées et le motif des refus.
 
@@ -59,7 +59,7 @@ Pour les seules mesures locales, exécuter `python3 dev/concurrency_test.py --wr
 
 Conserver la configuration de l’entité, les droits natifs et les réglages OAuth existants. Aucune nouvelle table n’est nécessaire pour ces changements. Vérifier les droits d’écriture du processus PHP sur le répertoire de données. Le serveur refuse une écriture dont le contexte MCP ne correspond pas à l’opération demandée.
 
-Après avoir actualisé le catalogue du client, vérifier `server_info` avec un compte en lecture seule puis avec un compte métier. La configuration maximale expose 199 opérations, dont 94 lectures. L’aperçu est réservé aux profils disposant d’écritures. En mode compact, le premier catalogue présente six outils au maximum et omet `dolibarr_write` en lecture seule. La recherche et les schémas détaillés sont filtrés selon les droits courants.
+Après avoir actualisé le catalogue du client, vérifier `server_info` avec un compte en lecture seule puis avec un compte métier. La configuration maximale expose 214 opérations, dont 98 lectures. L’aperçu est réservé aux profils disposant d’écritures. En mode compact, le premier catalogue présente six outils au maximum et omet `dolibarr_write` en lecture seule. La recherche et les schémas détaillés sont filtrés selon les droits courants.
 
 Avant de réactiver les automatismes, adapter les appels de suppression de tiers et de validation de factures de livraison. Vérifier le traitement des refus de schéma, des avertissements et de la reprise réseau sur une copie de test. L’envoi de relances doit rester désactivé sur une démo, sauf si un transport de capture strictement local a été installé et vérifié.
 
@@ -130,3 +130,9 @@ Les assertions contrôlent les résultats paginés, le rejet des identités inex
 La recette `dev/reliability_test.py` contrôle également le cas où l’assistant a copié un code cohérent sur la mauvaise fiche. Elle vérifie la priorité sur Direct, le rejet, le changement de paramètres, l’accord à usage unique et l’absence de demande pour une fiche unique. Deux devis du même client servent à vérifier le refus d’un ajout sur le dernier brouillon puis l’ajout sur le devis choisi, même en ligne libre. Les tests de paiement et de stock comparent l’aperçu au résultat attendu, sans écriture métier.
 
 Pour mesurer les lectures, utiliser une **démo MariaDB locale entièrement jetable**, vide, avec le profil Observateur, les modules de recette et plusieurs processus PHP. Les identifiants de démonstration et la variable `MCPSERVER_DEMO=1` sont réservés au banc de test. Lancer `python3 dev/scale_test.py --write-demo`, puis sur une seconde base neuve en mode compact ajouter `--compact`. Le jeu synthétique de 20 000 tiers, 10 000 articles et 50 000 factures à une ligne est inséré en SQL et reste dans la démo. Le test relève la médiane et le 95ᵉ percentile de sept séries de 40 consultations HTTP, quatre connexions concurrentes avec le même compte. Ces mesures locales ne prédisent ni les délais en production ni le débit en écriture.
+
+## 2.13 · Contrats et abonnements
+
+La suite complète sur démo locale MariaDB couvre les contrats et la récurrence avec les confirmations de test activées. Les scripts `contract_life_test.py`, `contract_billing_test.py`, `contract_conversion_test.py` et `recurring_test.py` vérifient les identifiants, montants, périodes, liens et états relus. La simulation du planificateur cible le seul modèle de la démo et annule sa transaction. Les deux opérations de courriel se vérifient séparément sur un collecteur local isolé, sans réseau. Les données de démonstration et les accords automatiques sont interdits sur une instance réelle.
+
+Le plafond TTC couvre aussi les ajouts et modifications sur contrat validé, la conversion depuis une vente, la facture partielle et les modèles lors de leur création, modification de prix ou de prestation, replanification et reprise. Le plafond est appliqué au montant de chaque opération. Il ne limite pas le cumul des échéances futures.

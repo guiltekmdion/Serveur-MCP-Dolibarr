@@ -423,8 +423,9 @@ final class SalesTools
         $doc = $this->lock($kind, $id, $validating);
         $this->checkDraft($doc);
         if (!$validating && $doc instanceof \Facture) {
-            // Le bon reste la source des quantités et des montants de cette facture.
+            // Le bon ou le contrat détermine les lignes, les périodes et les montants.
             $this->ensureUnlinked('facture', $id, 'shipping');
+            $this->ensureNotContractInvoice($id);
         }
         return $doc;
     }
@@ -642,6 +643,7 @@ final class SalesTools
                 throw new ToolCallException('Validation automatique active, convertir dans Dolibarr.');
             }
             $this->ensureUnlinked('propal', $proposal_id, 'commande');
+            $this->ensureUnlinked('propal', $proposal_id, 'contrat');
             $structured = Subtotals::check($source);
             $order = new \Commande($db);
             $result = $order->createFromProposal($source, $user);
@@ -693,6 +695,8 @@ final class SalesTools
             && getDolGlobalString('WORKFLOW_ORDER_AUTOCREATE_INVOICE')) {
             throw new ToolCallException('La clôture de la commande créera automatiquement une facture. Vérifier les pièces dans Dolibarr.');
         }
+        // Ce contrôle concerne la commande entière. Un BL de biens distincts a son propre parcours.
+        $this->ensureUnlinked('commande', $order_id, 'contrat');
         $this->ensureUnlinked('commande', $order_id, 'facture', (int) $draft?->id);
         // Une liaison manuelle peut exister dans les deux sens et uniquement sur le bon.
         $sql = 'SELECT MAX(e.fk_statut) AS status, MAX(e.billed) AS billed, COUNT(f.rowid) AS invoices'
@@ -743,6 +747,15 @@ final class SalesTools
         $this->checkOrderBilling($order, $confirmFullOrder, $invoice);
     }
 
+    private function ensureNotContractInvoice(int $id): void
+    {
+        $this->ensureUnlinked('facture', $id, 'contrat');
+        if (Access::rows('SELECT rowid FROM '.MAIN_DB_PREFIX.'facturedet WHERE fk_facture = '.Access::id($id)
+            .' AND fk_contract_line > 0', 1, forUpdate: true)['count']) {
+            throw new ToolCallException('Cette facture contient des prestations liées à un contrat.');
+        }
+    }
+
     private function ensureUnlinked(string $source, int $id, string $target, int $exceptId = 0): void
     {
         global $db;
@@ -756,6 +769,9 @@ final class SalesTools
         $linked = $db->num_rows($result) > 0;
         $db->free($result);
         if ($linked) {
+            if ($target === 'contrat') {
+                throw new ToolCallException('Contrat déjà lié. Vérifier ses prestations avant toute autre facturation ou modification dans Dolibarr.');
+            }
             throw new ToolCallException($target === 'shipping'
                 ? 'Les lignes de cette facture sont déterminées par le bon de livraison lié.'
                 : 'Un document cible est déjà lié à cette pièce.');

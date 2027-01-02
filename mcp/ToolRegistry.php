@@ -17,6 +17,7 @@ final class ToolRegistry implements ReferenceHandlerInterface
 {
     /** Seules ces opérations sont exposées en lecture seule. Tout ajout est une écriture par défaut. */
     private const READS = [
+        'contract_email_preview', 'contract_billing_preview', 'contract_alerts', 'invoice_template_analysis',
         'dolibarr_help', 'dolibarr_preview', 'shipment_billing_preview', 'sales_contacts',
         'supplier_price_list', 'supplier_price_history', 'supplier_request_list', 'supplier_request_get',
         'supplier_reception_list', 'supplier_reception_get', 'supplier_invoice_payments', 'supplier_order_methods',
@@ -59,7 +60,7 @@ final class ToolRegistry implements ReferenceHandlerInterface
             || ($name === 'document_attach' && !getDolGlobalString('MCPSERVER_ALLOW_UPLOAD'))) {
             return false;
         }
-        if ($name === 'proposal_reminder_send' && (!getDolGlobalString('MCPSERVER_ALLOW_EMAIL') || getDolGlobalString('MAIN_DISABLE_ALL_MAILS'))) {
+        if (in_array($name, ['proposal_reminder_send', 'contract_email_send'], true) && (!getDolGlobalString('MCPSERVER_ALLOW_EMAIL') || getDolGlobalString('MAIN_DISABLE_ALL_MAILS'))) {
             return false;
         }
         if ($name === 'dolibarr_help') {
@@ -144,7 +145,26 @@ final class ToolRegistry implements ReferenceHandlerInterface
                 && (getDolGlobalString('MAIN_USE_ADVANCED_PERMS')
                     ? Access::can('expedition', 'shipping_advance', 'validate') : Access::can('expedition', 'creer'));
         }
-        if ($name === 'invoice_from_contract') {
+        if (str_starts_with($name, 'invoice_template_') && !self::isRead($name)
+            && (!self::available('invoice_template_list') || !self::available('contract_get')
+                || ($name === 'invoice_template_create' && !self::available('invoice_get')))) {
+            return false;
+        }
+        if ($name === 'invoice_from_services' && !self::available('contract_billing_preview')) {
+            return false;
+        }
+        if ($name === 'contract_email_send' && !self::available('contract_email_preview')) {
+            return false;
+        }
+        if ($name === 'contract_from_sale') {
+            return Access::can('contrat', 'lire') && Access::can('contrat', 'creer') && Access::can('societe', 'lire')
+                && (Access::can('propal', 'lire') || Access::can('commande', 'lire'));
+        }
+        if ($name === 'contract_billing_preview' || $name === 'contract_alerts') {
+            return Access::can('contrat', 'lire') && Access::can('societe', 'lire') && Access::can('facture', 'lire');
+        }
+        if (in_array($name, ['invoice_from_contract', 'invoice_from_services', 'invoice_template_create',
+            'invoice_template_schedule', 'invoice_template_service', 'invoice_template_price'], true)) {
             return Access::can('contrat', 'lire') && Access::can('societe', 'lire')
                 && Access::can('facture', 'lire') && Access::can('facture', 'creer');
         }
@@ -263,6 +283,7 @@ final class ToolRegistry implements ReferenceHandlerInterface
             'product_delete' => Access::can('product', 'supprimer') || Access::can('service', 'supprimer'),
             'warehouse_create', 'warehouse_update' => Access::can('stock', 'creer'),
             'stock_movement_create' => Access::can('stock', 'mouvement', 'creer'),
+            'contract_add_service', 'contract_amend_service', 'contract_update_header', 'contract_email_send', 'contract_pdf_build',
             'contract_create', 'contract_save_line', 'contract_remove_line', 'contract_validate' => Access::can('contrat', 'creer'),
             'contract_service' => Access::can('contrat', 'activer') || Access::can('contrat', 'desactiver'),
             'contract_close' => Access::can('contrat', 'creer') && Access::can('contrat', 'desactiver'),

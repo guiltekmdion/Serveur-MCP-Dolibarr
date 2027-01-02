@@ -29,6 +29,11 @@ final class WriteGuard
         self::claim('reminders', (string) $proposalId, 300);
     }
 
+    public static function contractMail(int $id): void
+    {
+        self::claim('contract-mails', (string) $id, 300);
+    }
+
     private static function claim(string $scope, string $identity, int $ttl): void
     {
         global $conf;

@@ -27,7 +27,11 @@ final class CompactSearch
         'expense' => 'depense frais', 'currency' => 'devise currencies',
         'product' => 'produit article', 'price' => 'prix tarif', 'warehouse' => 'entrepot',
         'stock' => 'inventory inventaire', 'movement' => 'mouvement correction ajustement move',
-        'agenda' => 'rdv rendez evenement calendrier appointment calendar', 'contract' => 'contrat',
+        'agenda' => 'rdv rendez evenement calendrier appointment calendar', 'contract' => 'contrat contrats',
+        'template' => 'modele modeles recurrent recurrente recurrentes recurrence abonnement abonnements',
+        'service' => 'prestation', 'email' => 'courriel mail', 'amend' => 'avenant renouveler augmentation reviser',
+        'alerts' => 'alertes alerte expirations',
+        'analysis' => 'mrr arr rentabilite previsionnel', 'schedule' => 'planifier suspendre reprendre',
         'project' => 'projet', 'task' => 'tache', 'time' => 'temps duree min minute heure',
         'log' => 'saisir saisis pointer', 'status' => 'statut etat',
         'user' => 'utilisateur', 'member' => 'adherent membre', 'subscription' => 'cotisation',
@@ -152,10 +156,21 @@ final class CompactSearch
         if (isset($terms['proposal']) && !isset($terms['order']) && (isset($terms['refuse']) || isset($terms['accept']))) {
             $terms['close'] = true;
         }
-        if (isset($terms['invoice'], $terms['partial']) && !isset($terms['transfer'])) {
+        if (isset($terms['invoice'], $terms['partial']) && !isset($terms['transfer']) && !isset($terms['contract'])) {
             $terms['shipment'] = true;
         }
 
+        if (isset($terms['contract'], $terms['validity'])) {
+            $terms['amend'] = true;
+        }
+        // Un ajout sur brouillon et une extension de contrat validé sont des actions distinctes.
+        $contractHint = match (true) {
+            isset($terms['contract'], $terms['add'], $terms['line']) && !isset($terms['validate']) => 'contract_save_line',
+            isset($terms['activer']) || isset($terms['resilier']) || isset($terms['arreter']) => 'contract_service',
+            isset($terms['contract'], $terms['due']) => 'contract_alerts',
+            isset($terms['contract'], $terms['invoice'], $terms['partial']) || isset($terms['contract'], $terms['prorata']) => 'contract_billing_preview',
+            default => '',
+        };
         $scores = $multi = [];
         foreach ($tools as $name => $tool) {
             if ($read && !$tool->annotations?->readOnlyHint) {
@@ -172,6 +187,13 @@ final class CompactSearch
             $inName = array_intersect_key($terms, $keywords);
             $specific = array_diff_key($inName, ['get' => true, 'list' => true]);
             $score = $hits + count($inName) + 2 * count($specific);
+            if ($name === $contractHint) {
+                $score += 4;
+            } elseif (str_starts_with($name, 'contract_') && !isset($terms['contract'])
+                && ($name === 'contract_pdf_build' || $name === 'contract_alerts') && !isset($terms['alerts'])) {
+                // Sans mention de contrat, conserver en tête les recherches génériques de PDF et d’échéances.
+                --$score;
+            }
             $scores[$name] = 2 * $score + (int) $tool->annotations?->readOnlyHint;
             if ($hits >= 2 && $inName) {
                 $multi[$name] = $scores[$name];
@@ -186,6 +208,8 @@ final class CompactSearch
         // donne un meilleur score à une autre consultation.
         if (isset($terms['preview'])) {
             $preview = match (true) {
+                isset($terms['contract'], $terms['invoice']) => 'contract_billing_preview',
+                isset($terms['contract'], $terms['email']) => 'contract_email_preview',
                 isset($terms['reminder']) => 'proposal_reminder_preview',
                 isset($terms['shipment'], $terms['invoice']) => 'shipment_billing_preview',
                 default => 'dolibarr_preview',

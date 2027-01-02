@@ -5,7 +5,18 @@ namespace Dolibarr\McpServer;
 /** La règle de l’entité fixe le maximum. Un compte ou un client ne peut que le réduire. */
 final class Policy
 {
-    public const PRESETS = ['observer', 'drafts', 'sales', 'accounting'];
+    public const PRESETS = ['observer', 'drafts', 'sales', 'accounting', 'contracts'];
+    // Pas de validation de facture, aucun envoi ni changement de stock dans ce profil.
+    private const CONTRACTS = [
+        'thirdparty_get', 'thirdparty_list', 'product_get', 'product_list', 'product_sell_price',
+        'proposal_list', 'proposal_get', 'order_list', 'order_get', 'dictionary_list', 'document_list',
+        'invoice_list', 'invoice_get', 'invoice_template_list', 'invoice_template_analysis',
+        'invoice_from_contract', 'invoice_from_services', 'invoice_template_create', 'invoice_template_price',
+        'invoice_template_schedule', 'invoice_template_service', 'contract_get', 'contract_list', 'contract_create', 'contract_save_line',
+        'contract_remove_line', 'contract_validate', 'contract_service', 'contract_close', 'contract_alerts',
+        'contract_update_header', 'contract_add_service', 'contract_amend_service', 'contract_billing_preview',
+        'contract_from_sale', 'contract_pdf_build', 'contract_email_preview',
+    ];
     private const DRAFTS = [
         'proposal_create', 'proposal_set_validity', 'proposal_add_line',
         'order_create', 'order_add_line', 'invoice_create', 'invoice_add_line',
@@ -63,6 +74,9 @@ final class Policy
         }
         if ($name === 'dolibarr_preview') {
             return $profile !== 'observer';
+        }
+        if ($profile === 'contracts') {
+            return in_array($name, self::CONTRACTS, true);
         }
         if (ToolRegistry::isRead($name)) {
             if ($profile === 'observer') {

@@ -125,7 +125,7 @@ foreach ($full as $op => $_) {
     $defaults[] = ConfirmationRules::resolve($op);
     $thresholds += (int) Limits::supportsApprovalThreshold($op);
 }
-verify(count($defaults) === 105 && count(array_keys($defaults, 'web', true)) === 69 && $thresholds === 12, 'Règles par défaut à réexaminer');
+verify(count($defaults) === 116 && count(array_keys($defaults, 'web', true)) === 80 && $thresholds === 19, 'Règles par défaut à réexaminer');
 $proposal = 'sales_validate.proposal';
 $settings[ConfirmationRules::key('U1', $proposal)] = 'direct';
 verify(ConfirmationRules::resolve($proposal) === 'direct' && ConfirmationRules::resolve('sales_validate.invoice') === 'web', 'Exception étendue aux autres pièces');
@@ -158,7 +158,21 @@ echo "Confirmations par entité, profil, compte, connexion et type de pièce vé
 $all = $settings['MCPSERVER_POLICY'];
 unset($settings['MCPSERVER_POLICY']);
 $observers = catalog('Migration sans profil');
-verify(count($observers) === 93 && !ToolRegistry::writable(), 'Des écritures sont ouvertes par défaut');
+verify(count($observers) === 97 && !ToolRegistry::writable(), 'Des écritures sont ouvertes par défaut');
+$settings['MCPSERVER_POLICY'] = 'contracts';
+foreach (['contract_billing_preview', 'contract_validate', 'invoice_from_services', 'invoice_template_schedule', 'contract_alerts'] as $name) {
+    verify(ToolRegistry::available($name), 'Profil contrats incomplet '.$name);
+}
+foreach (['sales_validate', 'contract_email_send', 'invoice_record_payment', 'proposal_reminder_send', 'thirdparty_create'] as $name) {
+    verify(!ToolRegistry::available($name), 'Profil contrats trop large '.$name);
+}
+$user->denied = ['facture.creer.'];
+verify(!ToolRegistry::available('invoice_from_services') && !ToolRegistry::available('invoice_template_price')
+    && ToolRegistry::available('contract_billing_preview'), 'Contrôle des droits facture');
+$user->denied = ['contrat.lire.'];
+verify(!ToolRegistry::available('contract_billing_preview') && !ToolRegistry::available('contract_alerts')
+    && !ToolRegistry::available('invoice_template_schedule'), 'Contrôle des droits contrat');
+$user->denied = [];
 $settings['MCPSERVER_POLICY'] = 'drafts';
 verify(ToolRegistry::available('proposal_add_line') && ToolRegistry::available('sales_add_subtotal'), 'Préparation interdite');
 foreach (['sales_validate', 'sales_to_draft', 'proposal_close', 'thirdparty_delete', 'invoice_record_payment', 'proposal_reminder_send'] as $name) {

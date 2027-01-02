@@ -44,6 +44,7 @@ $choices = [
     'observer' => 'Observateur — lectures uniquement',
     'drafts' => 'Assistant commercial — consultation commerciale et préparation de brouillons clients',
     'sales' => 'Commercial — brouillons, conversions, décisions et validation de devis ou commandes, relances si activées',
+    'contracts' => 'Contrats — prestations, PDF, factures brouillons et récurrence, aucun envoi',
     'accounting' => 'Comptabilité — factures, validation de factures clients, règlements et avoirs',
     'custom' => 'Personnalisé — uniquement les opérations cochées ci-dessous',
 ];

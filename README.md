@@ -1,14 +1,14 @@
-# Serveur MCP pour Dolibarr · 2.7.1
+# Serveur MCP pour Dolibarr · 2.13.0
 
 Interrogez Dolibarr, préparez un devis ou rapprochez une facture de ses expéditions depuis un assistant compatible [MCP](https://modelcontextprotocol.io/). Ce module PHP utilise les classes métier de Dolibarr et le [SDK PHP officiel](https://github.com/modelcontextprotocol/php-sdk).
 
-**[Démarrer en lecture seule](docs/DEMARRAGE.md)** · [Configurer le client](docs/CLIENTS.md) · [OAuth](docs/OAUTH.md) · [Catalogue des 199 opérations](docs/CATALOGUE.md) · [Confirmations](docs/DEMARRAGE.md#configurer-les-confirmations) · [Migrations](CHANGELOG.md)
+**[Démarrer en lecture seule](docs/DEMARRAGE.md)** · [Configurer le client](docs/CLIENTS.md) · [OAuth](docs/OAUTH.md) · [Catalogue des 214 opérations](docs/CATALOGUE.md) · [Contrats et abonnements](docs/CONTRATS.md) · [Confirmations](docs/DEMARRAGE.md#configurer-les-confirmations) · [Migrations](CHANGELOG.md)
 
 ## Installation et mise à jour
 
 **Dolibarr 24.0+ et PHP 8.2+**. Pour le premier essai, utilisez une instance de test et un compte interne sans droits d’administration.
 
-1. Déployez `module_mcpserver-2.7.1.zip` dans **Configuration → Modules/Applications → Déployer/Installer un module externe**. Les dépendances sont incluses. Le ZIP des sources GitHub nécessite Composer.
+1. Déployez `module_mcpserver-2.13.0.zip` dans **Configuration → Modules/Applications → Déployer/Installer un module externe**. Les dépendances sont incluses. Le ZIP des sources GitHub nécessite Composer.
 2. Activez **API REST**, **Serveur MCP** et **Tiers**. Accordez au compte de test **Accéder au serveur MCP** et la lecture des tiers.
 3. Ouvrez **Serveur MCP → Démarrage** en HTTPS. Vérifiez le diagnostic, choisissez le mode compact ou standard puis **Activer la lecture des tiers**. Ce bouton ouvre le serveur en lecture seule sur les tiers et contacts et coupe les courriels et transferts de fichiers pour toute l’entité.
 4. [Connectez le client](docs/CLIENTS.md) à l’URL affichée via HTTPS et Streamable HTTP, par clé `DOLAPIKEY` ou par [OAuth](docs/OAUTH.md). Ne communiquez jamais de clé à l’assistant.

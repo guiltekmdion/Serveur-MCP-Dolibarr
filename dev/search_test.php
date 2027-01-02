@@ -33,6 +33,19 @@ function verifyCompactSearch(array $tools): void
     verify($found === $names, 'Catalogue compact non exhaustif ou ordre instable');
 
     $cases = [
+        'échéances contrats' => ['contract_alerts'],
+        'résilier une prestation' => ['contract_service'],
+        'renouveler un contrat' => ['contract_amend_service'],
+        'facturation partielle contrat' => ['contract_billing_preview'],
+        'prorata contrat' => ['contract_billing_preview'],
+        'simuler facturation contrat' => ['contract_billing_preview'],
+        'modifier prix abonnement' => ['invoice_template_price'],
+        'créer abonnement' => ['invoice_template_create'],
+        'mrr' => ['invoice_template_analysis'],
+        'générer pdf contrat' => ['contract_pdf_build'],
+        'envoyer contrat' => ['contract_email_send'],
+        'devis en contrat' => ['contract_from_sale'],
+        'suspendre abonnement' => ['invoice_template_schedule'],
         'prévisualiser validation devis proposal_preview' => ['dolibarr_preview'],
         'simuler une validation de facture' => ['dolibarr_preview'],
         'aperçu relance devis' => ['proposal_reminder_preview'],
